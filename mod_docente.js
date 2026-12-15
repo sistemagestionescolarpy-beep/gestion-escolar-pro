@@ -1,19 +1,29 @@
 /**
- * PORTAL DOCENTES (DE GRADO Y CATEDRÁTICOS) - ARCHIVO COMPLETO ACTUALIZADO
- * Sincroniza entregas de tareas con normalización de CI e IDs y volcado a Planilla Oficial.
+ * PORTAL DOCENTES (mod_docente.js) - ARCHIVO COMPLETO
+ * Constructor visual por tarjetas (6 tipos de ítems idéntico al modelo Esc. 1281),
+ * seguimiento en tiempo real y volcado directo a Planilla Oficial (ACT/PROY).
  */
 
 window.DOC_CTX = {
   asig: null,
   curso: { alumnos: [], evaluaciones: [], calificaciones: [], tareas: [], entregas: [], informes: [], mensajes: [] },
-  preguntas: []
+  builder: null
 };
+
+const TIPOS_ITEM_360 = [
+  { id: "unica",        ic: "🔘", nombre: "Selección única",    desc: "Una sola respuesta correcta." },
+  { id: "multiple",     ic: "☑️", nombre: "Selección múltiple", desc: "Varias respuestas correctas." },
+  { id: "doble",        ic: "⚖️", nombre: "Alternativa doble",  desc: "Verdadero/Falso o Sí/No." },
+  { id: "pareamiento",  ic: "🔗", nombre: "Correspondencia",    desc: "Unir cada elemento con su par." },
+  { id: "ordenamiento", ic: "🔢", nombre: "Jerarquización",     desc: "Poner los elementos en orden." },
+  { id: "breve",        ic: "✍️", nombre: "Respuesta breve",    desc: "Completar o redactar respuesta." }
+];
 
 function iniciarModuloDocente(data) {
   const items = [
     { id: "panel", ic: "📊", label: "Panel", sub: "Resumen y curso" },
     { id: "asistencia", ic: "✅", label: "Asistencia", sub: "Toma de lista" },
-    { id: "tareas", ic: "✨", label: "Tareas", sub: "Interactivas y cuaderno" },
+    { id: "tareas", ic: "✨", label: "Tareas y Exámenes", sub: "6 tipos de reactivos" },
     { id: "cotejo", ic: "☑️", label: "Lista de cotejo", sub: "10 indicadores" },
     { id: "notas", ic: "📈", label: "Calificaciones", sub: "Puntajes y Planilla Oficial" },
     { id: "informes", ic: "📄", label: "Informes", sub: "Trimestrales" },
@@ -73,7 +83,7 @@ function renderVistaDocente(sec) {
         <div class="card-title">📋 Accesos rápidos del día</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
           <button class="btn btn-primary" onclick="seleccionarMenu('asistencia')">✅ Pasar Lista</button>
-          <button class="btn btn-success" onclick="seleccionarMenu('tareas')">✨ Crear Tarea</button>
+          <button class="btn btn-success" onclick="seleccionarMenu('tareas');docAbrirBuilderInteractiva()">✨ Crear Examen / Tarea Interactiva</button>
           <button class="btn btn-ghost" onclick="seleccionarMenu('cotejo')">☑️ Lista de Cotejo (10)</button>
           <button class="btn btn-whatsapp" onclick="seleccionarMenu('whatsapp')">💬 Avisos WhatsApp</button>
         </div>
@@ -114,62 +124,51 @@ function renderVistaDocente(sec) {
   if (sec === "tareas") {
     c.innerHTML = selectorCursoHTML + `
       <div class="card">
-        <div class="card-title">✨ Crear nueva tarea</div>
-        <div class="grid2" style="margin-bottom:8px">
-          <div><label style="font-size:12px;font-weight:700">Modalidad</label>
-            <select id="tarTipo" class="select" onchange="document.getElementById('boxInteractiva').style.display=this.value==='INTERACTIVA'?'block':'none';document.getElementById('boxCuaderno').style.display=this.value==='CUADERNO'?'block':'none';">
-              <option value="INTERACTIVA">⚡ Interactiva (6 tipos autocorregibles)</option>
-              <option value="CUADERNO">📸 Cuaderno (Entrega con foto a Drive)</option>
-            </select>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div>
+            <div class="card-title">✨ Tareas y Evaluaciones Interactivas</div>
+            <div class="card-sub" style="margin:0">Construya cuestionarios con los 6 tipos de reactivos o tareas con foto de cuaderno</div>
           </div>
-          <div><label style="font-size:12px;font-weight:700">Filtro por Turno</label>
-            <select id="tarTurno" class="select">
-              <option value="Mañana" ${DOC_CTX.asig.Turno === "Mañana" ? "selected" : ""}>Solo Mañana</option>
-              <option value="Tarde" ${DOC_CTX.asig.Turno === "Tarde" ? "selected" : ""}>Solo Tarde</option>
-              <option value="Ambos">Ambos Turnos</option>
-            </select>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="docAbrirModalCuaderno()">📸 + Tarea de Cuaderno</button>
+            <button class="btn btn-primary" onclick="docAbrirBuilderInteractiva()">✨ + Crear Examen / Tarea Interactiva</button>
           </div>
         </div>
-        <div class="grid2" style="margin-bottom:8px">
-          <input id="tarTitulo" class="input" placeholder="Título de la tarea">
-          <input id="tarVenc" type="date" class="input" value="${hoy}">
-        </div>
 
-        <div id="boxCuaderno" style="display:none">
-          <textarea id="tarConsigna" class="textarea" placeholder="Consigna tradicional para el cuaderno..." style="margin-bottom:8px"></textarea>
-          <input id="tarPtsCuad" type="number" class="input" value="5" placeholder="Puntaje máximo">
+        <div style="margin-top:14px">
+          ${tareas.map(t => {
+            const idTar = String(t.ID_Tarea).trim();
+            const cantEnt = entregas.filter(e => String(e.ID_Tarea).trim() === idTar).length;
+            let cfg = {};
+            try { cfg = JSON.parse(t.Consigna_Preguntas_JSON || "{}"); } catch (e) {}
+            const cantItems = (cfg.preguntas || []).length;
+            return `
+              <div class="list-item" style="align-items:flex-start;border-left:4px solid ${t.Tipo_Tarea === 'INTERACTIVA' ? 'var(--green)' : 'var(--blue)'}">
+                <div class="avatar">${t.Tipo_Tarea === "INTERACTIVA" ? "✨" : "📸"}</div>
+                <div style="flex:1">
+                  <b>${t.Titulo}</b>
+                  <span class="pill ${t.Tipo_Tarea === 'INTERACTIVA' ? 'pill-green' : 'pill-gray'}">${t.Tipo_Tarea === 'INTERACTIVA' ? 'INTERACTIVA' : 'CUADERNO'}</span>
+                  <div style="font-size:12px;color:var(--muted);margin-top:3px">
+                    Turno: ${t.Turno_Destino} · Puntaje total: <b>${t.Total_Puntos} pts</b> ${cantItems ? `· ${cantItems} ítems` : ""}
+                  </div>
+                  <div style="margin-top:6px">
+                    <span class="pill pill-blue">📊 ${cantEnt} / ${alumnos.length} entregados</span>
+                  </div>
+                </div>
+                <button class="btn btn-ghost" onclick="document.getElementById('selTarSeg').value='${idTar}';docRenderEntregas()">Ver entregas</button>
+              </div>
+            `;
+          }).join("") || "<p style='color:var(--muted);font-size:13px'>No hay tareas publicadas en esta materia todavía.</p>"}
         </div>
-
-        <div id="boxInteractiva" style="background:#F8FAFC;border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:8px">
-          <b style="font-size:13px">Constructor de cuestionario autocorregible</b>
-          <div class="grid2" style="margin:8px 0">
-            <select id="qTipo" class="select">
-              <option value="UNICA">1. Selección única</option>
-              <option value="MULTIPLE">2. Selección múltiple</option>
-              <option value="VF">3. Alternativa doble (V/F)</option>
-              <option value="CORRESPONDENCIA">4. Correspondencia (A=B; C=D)</option>
-              <option value="JERARQUIZACION">5. Jerarquización (Paso 1, Paso 2)</option>
-              <option value="BREVE">6. Respuesta breve</option>
-            </select>
-            <input id="qPts" type="number" class="input" value="2" placeholder="Puntos del ítem">
-          </div>
-          <input id="qEnunciado" class="input" placeholder="Enunciado o pregunta" style="margin-bottom:6px">
-          <input id="qOpciones" class="input" placeholder="Opciones separadas por coma (si aplica)" style="margin-bottom:6px">
-          <input id="qCorrecta" class="input" placeholder="Respuesta correcta exacta" style="margin-bottom:8px">
-          <button class="btn btn-ghost" onclick="docAddPregunta()">➕ Añadir ítem</button>
-          <div id="qPreview" style="margin-top:8px"></div>
-        </div>
-
-        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:12px" onclick="docPublicarTarea()">📤 Publicar tarea</button>
       </div>
 
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
-          <div class="card-title" style="margin:0">📥 Seguimiento y traslado a planilla</div>
+          <div class="card-title" style="margin:0">📥 Seguimiento por alumno y envío a planilla</div>
           <button class="btn btn-ghost" onclick="docRefrescarEntregas()">🔄 Recargar entregas</button>
         </div>
         <select id="selTarSeg" class="select" onchange="docRenderEntregas()" style="margin-bottom:10px">
-          ${tareas.map(t => `<option value="${t.ID_Tarea}">${t.Titulo} (${t.Tipo_Tarea} · Turno: ${t.Turno_Destino})</option>`).join("") || "<option value=''>Sin tareas</option>"}
+          ${tareas.map(t => `<option value="${t.ID_Tarea}">${t.Titulo} (${t.Tipo_Tarea} · ${t.Total_Puntos} pts)</option>`).join("") || "<option value=''>Sin tareas</option>"}
         </select>
         <div id="boxEntregas"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
@@ -328,12 +327,319 @@ function renderVistaDocente(sec) {
   }
 }
 
+/* ============================================================================
+ * CONSTRUCTOR VISUAL DE EXÁMENES Y TAREAS INTERACTIVAS (MODELO ESC. 1281)
+ * Cada clic en un botón de tipo agrega una tarjeta completa con sus propios campos.
+ * ========================================================================== */
+
+function docAbrirBuilderInteractiva() {
+  const hoy = new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0];
+  DOC_CTX.builder = {
+    titulo: "",
+    turno: DOC_CTX.asig.Turno || "Mañana",
+    vence: hoy,
+    tiempo: "20 min",
+    intentos: 2,
+    materialTexto: "",
+    materialUrl: "",
+    items: []
+  };
+  docRenderBuilderModal();
+}
+
+function docNuevoItemBuilder(tipo) {
+  const id = Date.now() + Math.floor(Math.random() * 999);
+  const base = { id, tipo, q: "", puntos: 1, explicacion: "" };
+  if (tipo === "unica")        return { ...base, opciones: ["", "", "", ""], correctas: [0] };
+  if (tipo === "multiple")     return { ...base, opciones: ["", "", "", ""], correctas: [] };
+  if (tipo === "doble")        return { ...base, opciones: ["Verdadero", "Falso"], correcta: 0 };
+  if (tipo === "pareamiento")  return { ...base, pares: [{ izq: "", der: "" }, { izq: "", der: "" }, { izq: "", der: "" }] };
+  if (tipo === "ordenamiento") return { ...base, items: ["", "", ""] };
+  if (tipo === "breve")        return { ...base, aceptadas: [""] };
+  return base;
+}
+
+function docAddItemBuilder(tipo) {
+  DOC_CTX.builder.items.push(docNuevoItemBuilder(tipo));
+  docRenderBuilderModal();
+}
+
+function docDelItemBuilder(idx) {
+  DOC_CTX.builder.items.splice(idx, 1);
+  docRenderBuilderModal();
+}
+
+function docMoveItemBuilder(idx, dir) {
+  const arr = DOC_CTX.builder.items;
+  const dest = idx + dir;
+  if (dest < 0 || dest >= arr.length) return;
+  const tmp = arr[idx];
+  arr[idx] = arr[dest];
+  arr[dest] = tmp;
+  docRenderBuilderModal();
+}
+
+function docRenderBuilderModal() {
+  const b = DOC_CTX.builder;
+  const totalPts = b.items.reduce((s, it) => s + (Number(it.puntos) || 1), 0);
+
+  openModal(`
+    <h3 style="color:var(--navy);margin:0 0 2px">✨ Crear Evaluación / Tarea Interactiva</h3>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
+      ${DOC_CTX.asig.Grado_Curso} "${DOC_CTX.asig.Seccion}" — <b>${DOC_CTX.asig.Materia}</b>
+    </div>
+
+    <label style="font-size:12px;font-weight:700">Título de la evaluación o tarea</label>
+    <input class="input" value="${docEsc_(b.titulo)}" oninput="DOC_CTX.builder.titulo=this.value" placeholder="Ej: Evaluación de Proceso N° 1 — Comprensión Lectora" style="margin:4px 0 10px">
+
+    <div class="grid2" style="margin-bottom:10px">
+      <div>
+        <label style="font-size:12px;font-weight:700">Turno destino</label>
+        <select class="select" onchange="DOC_CTX.builder.turno=this.value" style="margin-top:4px">
+          <option value="Mañana" ${b.turno === "Mañana" ? "selected" : ""}>Solo Mañana</option>
+          <option value="Tarde" ${b.turno === "Tarde" ? "selected" : ""}>Solo Tarde</option>
+          <option value="Ambos" ${b.turno === "Ambos" ? "selected" : ""}>Ambos Turnos</option>
+        </select>
+      </div>
+      <div>
+        <label style="font-size:12px;font-weight:700">Fecha límite</label>
+        <input type="date" class="input" value="${b.vence}" onchange="DOC_CTX.builder.vence=this.value" style="margin-top:4px">
+      </div>
+    </div>
+
+    <div style="background:#F8FBFF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;margin-bottom:10px">
+      <b style="font-size:12px;color:#12336B">📖 Material de lectura o consigna general (opcional)</b>
+      <textarea class="textarea" rows="2" oninput="DOC_CTX.builder.materialTexto=this.value" placeholder="Pegue aquí el texto base o indicaciones generales para el estudiante..." style="min-height:56px;margin-top:6px">${docEsc_(b.materialTexto)}</textarea>
+    </div>
+
+    <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;margin-bottom:10px">
+      <b style="font-size:12.5px;color:var(--navy)">Ítems agregados: ${b.items.length} · Total: ${totalPts} punto(s)</b>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        ${TIPOS_ITEM_360.map(t => `<button class="btn btn-ghost" style="padding:6px 10px;font-size:11.5px;background:#fff" onclick="docAddItemBuilder('${t.id}')" title="${t.desc}">${t.ic} + ${t.nombre}</button>`).join("")}
+      </div>
+    </div>
+
+    <div style="max-height:360px;overflow:auto;padding-right:2px">
+      ${b.items.length ? b.items.map((it, i) => docRenderTarjetaItemBuilder(it, i)).join("")
+        : `<div style="text-align:center;color:var(--muted);font-size:12.5px;padding:20px;border:1px dashed #CBD5E1;border-radius:10px">Toque uno de los 6 botones de arriba para agregar el primer ejercicio 👆</div>`}
+    </div>
+
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn btn-primary" style="flex:1;justify-content:center;padding:12px" onclick="docPublicarBuilderInteractiva()">📤 Publicar evaluación (${b.items.length} ítems)</button>
+      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+    </div>
+  `);
+}
+
+function docRenderTarjetaItemBuilder(it, i) {
+  const info = TIPOS_ITEM_360.find(t => t.id === it.tipo) || { ic: "❓", nombre: it.tipo };
+  const header = `
+    <div style="border:1.5px solid #CBD5E1;border-radius:12px;padding:12px;margin-bottom:10px;background:#fff">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px">
+        <b style="font-size:12.5px;color:var(--navy)">${i + 1}. ${info.ic} ${info.nombre}</b>
+        <div style="display:flex;gap:4px;align-items:center">
+          <span style="font-size:11px;color:var(--muted)">Pts:</span>
+          <input class="input" type="number" min="1" step="1" value="${it.puntos}" onchange="DOC_CTX.builder.items[${i}].puntos=Number(this.value)||1;docRenderBuilderModal()" style="width:58px;padding:4px 6px;font-size:12px">
+          <button class="btn btn-ghost" style="padding:4px 7px" onclick="docMoveItemBuilder(${i},-1)" ${i === 0 ? "disabled" : ""}>↑</button>
+          <button class="btn btn-ghost" style="padding:4px 7px" onclick="docMoveItemBuilder(${i},1)">↓</button>
+          <button class="btn btn-ghost" style="padding:4px 7px;color:#B91C1C" onclick="docDelItemBuilder(${i})">🗑️</button>
+        </div>
+      </div>
+      <input class="input" value="${docEsc_(it.q)}" oninput="DOC_CTX.builder.items[${i}].q=this.value" placeholder="${it.tipo === 'breve' ? 'Enunciado (puede usar ___ para el espacio a completar)' : 'Escriba la consigna o pregunta...'}" style="margin-bottom:8px">
+  `;
+
+  let body = "";
+  if (it.tipo === "unica" || it.tipo === "multiple") {
+    body = it.opciones.map((op, oi) => `
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:5px">
+        <input type="${it.tipo === 'unica' ? 'radio' : 'checkbox'}" name="bcor_${i}" ${(it.correctas || []).includes(oi) ? "checked" : ""}
+          onchange="${it.tipo === 'unica'
+            ? `DOC_CTX.builder.items[${i}].correctas=[${oi}]`
+            : `const arr=DOC_CTX.builder.items[${i}].correctas; const k=arr.indexOf(${oi}); if(k>=0)arr.splice(k,1); else arr.push(${oi});`}"
+          title="Marcar como respuesta correcta" style="width:16px;height:16px">
+        <input class="input" value="${docEsc_(op)}" oninput="DOC_CTX.builder.items[${i}].opciones[${oi}]=this.value" placeholder="Opción ${String.fromCharCode(65 + oi)}" style="padding:6px 10px">
+      </div>
+    `).join("") + `
+      <button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;margin-top:2px" onclick="DOC_CTX.builder.items[${i}].opciones.push('');docRenderBuilderModal()">+ Añadir opción</button>
+      <div style="font-size:11px;color:var(--muted);margin-top:4px">${it.tipo === "multiple" ? "Marque TODAS las casillas correctas." : "Marque el círculo de la única opción correcta."}</div>
+    `;
+  } else if (it.tipo === "doble") {
+    body = `
+      <select class="select" onchange="DOC_CTX.builder.items[${i}].opciones=this.value==='SN'?['Sí','No']:['Verdadero','Falso'];docRenderBuilderModal()" style="margin-bottom:6px;padding:6px 10px">
+        <option value="VF" ${(it.opciones || [])[0] !== "Sí" ? "selected" : ""}>Verdadero / Falso</option>
+        <option value="SN" ${(it.opciones || [])[0] === "Sí" ? "selected" : ""}>Sí / No</option>
+      </select>
+      <div style="display:flex;gap:14px;font-size:12.5px">
+        ${(it.opciones || ["Verdadero", "Falso"]).map((op, oi) => `
+          <label style="display:flex;gap:5px;align-items:center;cursor:pointer">
+            <input type="radio" name="bdob_${i}" ${it.correcta === oi ? "checked" : ""} onchange="DOC_CTX.builder.items[${i}].correcta=${oi}">
+            <span><b>${op}</b> ${it.correcta === oi ? "(Correcta)" : ""}</span>
+          </label>
+        `).join("")}
+      </div>
+    `;
+  } else if (it.tipo === "pareamiento") {
+    body = it.pares.map((par, pi) => `
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:5px">
+        <input class="input" value="${docEsc_(par.izq)}" oninput="DOC_CTX.builder.items[${i}].pares[${pi}].izq=this.value" placeholder="Premisa ${pi + 1}" style="padding:6px 8px">
+        <span>→</span>
+        <input class="input" value="${docEsc_(par.der)}" oninput="DOC_CTX.builder.items[${i}].pares[${pi}].der=this.value" placeholder="Pareja ${pi + 1}" style="padding:6px 8px">
+        <button class="btn btn-ghost" style="padding:4px 7px" onclick="DOC_CTX.builder.items[${i}].pares.splice(${pi},1);docRenderBuilderModal()">✕</button>
+      </div>
+    `).join("") + `<button class="btn btn-ghost" style="padding:4px 8px;font-size:11px" onclick="DOC_CTX.builder.items[${i}].pares.push({izq:'',der:''});docRenderBuilderModal()">+ Añadir par</button>`;
+  } else if (it.tipo === "ordenamiento") {
+    body = it.items.map((el, k) => `
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:5px">
+        <span style="width:22px;font-weight:800;font-size:12px;color:var(--navy)">${k + 1}.</span>
+        <input class="input" value="${docEsc_(el)}" oninput="DOC_CTX.builder.items[${i}].items[${k}]=this.value" placeholder="Elemento en posición ${k + 1}" style="padding:6px 8px">
+        <button class="btn btn-ghost" style="padding:4px 7px" onclick="DOC_CTX.builder.items[${i}].items.splice(${k},1);docRenderBuilderModal()">✕</button>
+      </div>
+    `).join("") + `
+      <button class="btn btn-ghost" style="padding:4px 8px;font-size:11px" onclick="DOC_CTX.builder.items[${i}].items.push('');docRenderBuilderModal()">+ Añadir paso</button>
+      <div style="font-size:11px;color:var(--muted);margin-top:4px">Escríbalos en el ORDEN CORRECTO (1.º arriba, último abajo). Al alumno le saldrán mezclados.</div>
+    `;
+  } else if (it.tipo === "breve") {
+    body = it.aceptadas.map((ac, k) => `
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:5px">
+        <span style="font-size:11px;color:var(--muted);min-width:75px">Resp. válida ${k + 1}:</span>
+        <input class="input" value="${docEsc_(ac)}" oninput="DOC_CTX.builder.items[${i}].aceptadas[${k}]=this.value" placeholder="Respuesta esperada exacta" style="padding:6px 8px">
+      </div>
+    `).join("") + `<button class="btn btn-ghost" style="padding:4px 8px;font-size:11px" onclick="DOC_CTX.builder.items[${i}].aceptadas.push('');docRenderBuilderModal()">+ Otra respuesta válida</button>`;
+  }
+
+  return header + body + `
+      <input class="input" value="${docEsc_(it.explicacion || "")}" oninput="DOC_CTX.builder.items[${i}].explicacion=this.value" placeholder="Explicación o retroalimentación al corregir (opcional)" style="margin-top:8px;font-size:11.5px;padding:6px 8px">
+    </div>
+  `;
+}
+
+async function docPublicarBuilderInteractiva() {
+  const b = DOC_CTX.builder;
+  if (!b.titulo.trim()) return toast("Escriba un título para la evaluación.");
+  if (!b.items.length) return toast("Agregue al menos un ítem.");
+
+  const preguntas = [];
+  for (let i = 0; i < b.items.length; i++) {
+    const it = b.items[i];
+    if (!it.q.trim()) return toast(`Falta el enunciado en el ítem ${i + 1}.`);
+    const itemLimpio = {
+      id: it.id,
+      tipo: it.tipo,
+      q: it.q.trim(),
+      puntos: Number(it.puntos) || 1,
+      explicacion: (it.explicacion || "").trim()
+    };
+    if (it.tipo === "unica" || it.tipo === "multiple") {
+      const ops = it.opciones.map(o => o.trim()).filter(Boolean);
+      if (ops.length < 2) return toast(`El ítem ${i + 1} necesita al menos 2 opciones.`);
+      if (!(it.correctas || []).length) return toast(`Marque la respuesta correcta en el ítem ${i + 1}.`);
+      itemLimpio.opciones = ops;
+      itemLimpio.correctas = it.correctas.filter(idx => it.opciones[idx] && it.opciones[idx].trim());
+    } else if (it.tipo === "doble") {
+      itemLimpio.opciones = it.opciones || ["Verdadero", "Falso"];
+      itemLimpio.correcta = Number(it.correcta) || 0;
+    } else if (it.tipo === "pareamiento") {
+      const pares = it.pares.filter(p => p.izq.trim() && p.der.trim()).map(p => ({ izq: p.izq.trim(), der: p.der.trim() }));
+      if (pares.length < 2) return toast(`Complete al menos 2 pares en el ítem ${i + 1}.`);
+      itemLimpio.pares = pares;
+    } else if (it.tipo === "ordenamiento") {
+      const elems = it.items.map(x => x.trim()).filter(Boolean);
+      if (elems.length < 2) return toast(`Complete al menos 2 pasos en el ítem ${i + 1}.`);
+      itemLimpio.items = elems;
+      itemLimpio.mezcla = elems.map((_, k) => k).sort(() => Math.random() - 0.5);
+    } else if (it.tipo === "breve") {
+      const acep = it.aceptadas.map(x => x.trim()).filter(Boolean);
+      if (!acep.length) return toast(`Escriba una respuesta válida en el ítem ${i + 1}.`);
+      itemLimpio.aceptadas = acep;
+    }
+    preguntas.push(itemLimpio);
+  }
+
+  const totalPts = preguntas.reduce((s, p) => s + p.puntos, 0);
+  const asig = DOC_CTX.asig;
+
+  closeModal();
+  toast("⏳ Publicando evaluación interactiva...");
+  await apiPostEscuela({
+    action: "crearTarea",
+    fecha_vencimiento: b.vence,
+    grado: asig.Grado_Curso,
+    seccion: asig.Seccion,
+    turno_destino: b.turno,
+    materia: asig.Materia,
+    titulo: b.titulo.trim(),
+    tipo_tarea: "INTERACTIVA",
+    consigna_preguntas: { materialTexto: b.materialTexto.trim(), preguntas },
+    total_puntos: totalPts,
+    ci_docente: APP.sesion.usuario.ci
+  });
+  toast(`✅ Evaluación publicada (${preguntas.length} ítems · ${totalPts} pts)`);
+  recargarDatosApp();
+}
+
+function docAbrirModalCuaderno() {
+  const hoy = new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0];
+  openModal(`
+    <h3 style="color:var(--navy);margin:0 0 4px">📸 Nueva Tarea de Cuaderno</h3>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:10px">El alumno resuelve en su cuaderno y sube una fotografía a Google Drive.</p>
+    <input id="cuadTit" class="input" placeholder="Título de la tarea" style="margin-bottom:8px">
+    <textarea id="cuadDesc" class="textarea" rows="3" placeholder="Consigna detallada para el estudiante..." style="margin-bottom:8px"></textarea>
+    <div class="grid2" style="margin-bottom:12px">
+      <div><label style="font-size:12px;font-weight:700">Puntaje máximo</label><input id="cuadPts" type="number" class="input" value="5"></div>
+      <div><label style="font-size:12px;font-weight:700">Fecha límite</label><input id="cuadVenc" type="date" class="input" value="${hoy}"></div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-primary" style="flex:1;justify-content:center" onclick="docPublicarCuaderno()">📤 Publicar tarea</button>
+      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+    </div>
+  `);
+}
+
+async function docPublicarCuaderno() {
+  const titulo = document.getElementById("cuadTit").value.trim();
+  const consigna = document.getElementById("cuadDesc").value.trim();
+  const totalPts = Number(document.getElementById("cuadPts").value) || 5;
+  const vence = document.getElementById("cuadVenc").value;
+  if (!titulo) return toast("Escriba un título.");
+  const asig = DOC_CTX.asig;
+  closeModal();
+  toast("⏳ Publicando tarea...");
+  await apiPostEscuela({
+    action: "crearTarea", fecha_vencimiento: vence,
+    grado: asig.Grado_Curso, seccion: asig.Seccion, turno_destino: asig.Turno,
+    materia: asig.Materia, titulo, tipo_tarea: "CUADERNO",
+    consigna_preguntas: { consigna }, total_puntos: totalPts, ci_docente: APP.sesion.usuario.ci
+  });
+  toast("✅ Tarea de cuaderno publicada");
+  recargarDatosApp();
+}
+
+function docEsc_(s) {
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+/* ============================================================================
+ * SEGUIMIENTO, VOLCADO A PLANILLA OFICIAL Y DEMÁS ACCIONES DOCENTES
+ * ========================================================================== */
+
 async function docRefrescarEntregas() {
   const idx = document.getElementById("selCursoDocActivo")?.value || 0;
   toast("⏳ Actualizando entregas desde Drive...");
   await cargarCursoDocente(idx);
   docRenderEntregas();
   toast("✅ Entregas actualizadas");
+}
+
+function docRenderEntregas() {
+  const idTar = String(document.getElementById("selTarSeg")?.value || "").trim();
+  const box = document.getElementById("boxEntregas");
+  if (!box || !idTar) return;
+  const ents = (DOC_CTX.curso.entregas || []).filter(e => String(e.ID_Tarea).trim() === idTar);
+  box.innerHTML = (DOC_CTX.curso.alumnos || []).map(al => {
+    const ciAl = String(al.CI_Alumno).replace(/\D/g, "");
+    const e = ents.find(x => String(x.CI_Alumno).replace(/\D/g, "") === ciAl);
+    return `<div class="list-item"><div style="flex:1"><b>${al.Apellidos_Nombres}</b> ${e && e.Foto_URL ? `· <a href="${e.Foto_URL}" target="_blank">Ver foto Drive ↗</a>` : ""}</div><span class="pill ${e ? 'pill-green' : 'pill-amber'}">${e ? e.Puntaje_Obtenido + ' pts' : 'Pendiente'}</span></div>`;
+  }).join("");
 }
 
 async function docAbrirModalVolcarOficial(origen) {
@@ -411,53 +717,6 @@ async function docGuardarAsistencia() {
   }));
   await apiPostEscuela({ action: "guardarAsistencia", modo, registros });
   toast("✅ Asistencia guardada en Drive");
-}
-
-function docAddPregunta() {
-  const tipo = document.getElementById("qTipo").value;
-  const pts = Number(document.getElementById("qPts").value) || 1;
-  const enunciado = document.getElementById("qEnunciado").value.trim();
-  const correcta = document.getElementById("qCorrecta").value.trim();
-  const opciones = document.getElementById("qOpciones").value.split(",").map(x => x.trim()).filter(Boolean);
-  if (!enunciado || !correcta) return toast("Complete enunciado y respuesta correcta.");
-  DOC_CTX.preguntas.push({ id: DOC_CTX.preguntas.length + 1, tipo, pts, enunciado, opciones, correcta });
-  document.getElementById("qEnunciado").value = "";
-  document.getElementById("qPreview").innerHTML = DOC_CTX.preguntas.map((p, i) => `<div style="font-size:12px;padding:4px 0"><b>${i + 1}. [${p.tipo}]</b> ${p.enunciado} (${p.pts} pts)</div>`).join("");
-}
-
-async function docPublicarTarea() {
-  const asig = DOC_CTX.asig;
-  const tipo = document.getElementById("tarTipo").value;
-  const titulo = document.getElementById("tarTitulo").value.trim();
-  if (!titulo) return toast("Escriba un título.");
-  const consigna = tipo === "INTERACTIVA"
-    ? { preguntas: DOC_CTX.preguntas }
-    : { consigna: document.getElementById("tarConsigna").value.trim() };
-  const totalPts = tipo === "INTERACTIVA"
-    ? DOC_CTX.preguntas.reduce((s, p) => s + p.pts, 0)
-    : Number(document.getElementById("tarPtsCuad").value) || 5;
-
-  await apiPostEscuela({
-    action: "crearTarea", fecha_vencimiento: document.getElementById("tarVenc").value,
-    grado: asig.Grado_Curso, seccion: asig.Seccion, turno_destino: document.getElementById("tarTurno").value,
-    materia: asig.Materia, titulo, tipo_tarea: tipo, consigna_preguntas: consigna,
-    total_puntos: totalPts, ci_docente: APP.sesion.usuario.ci
-  });
-  DOC_CTX.preguntas = [];
-  toast("✅ Tarea publicada");
-  recargarDatosApp();
-}
-
-function docRenderEntregas() {
-  const idTar = String(document.getElementById("selTarSeg")?.value || "").trim();
-  const box = document.getElementById("boxEntregas");
-  if (!box || !idTar) return;
-  const ents = (DOC_CTX.curso.entregas || []).filter(e => String(e.ID_Tarea).trim() === idTar);
-  box.innerHTML = (DOC_CTX.curso.alumnos || []).map(al => {
-    const ciAl = String(al.CI_Alumno).replace(/\D/g, "");
-    const e = ents.find(x => String(x.CI_Alumno).replace(/\D/g, "") === ciAl);
-    return `<div class="list-item"><div style="flex:1"><b>${al.Apellidos_Nombres}</b> ${e && e.Foto_URL ? `· <a href="${e.Foto_URL}" target="_blank">Ver foto Drive ↗</a>` : ""}</div><span class="pill ${e ? 'pill-green' : 'pill-amber'}">${e ? e.Puntaje_Obtenido + ' pts' : 'Pendiente'}</span></div>`;
-  }).join("");
 }
 
 async function docTrasladarAPlanilla() {
