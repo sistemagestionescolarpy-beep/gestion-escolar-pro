@@ -1,7 +1,10 @@
 /**
  * PORTAL DOCENTES (mod_docente.js) - ARCHIVO COMPLETO
- * Constructor visual por tarjetas (6 tipos de ítems idéntico al modelo Esc. 1281),
- * seguimiento en tiempo real y volcado directo a Planilla Oficial (ACT/PROY).
+ * Incluye:
+ * - Constructor visual de exámenes/tareas (6 tipos de ítems)
+ * - Seguimiento detallado por alumno (ver examen resuelto ítem por ítem)
+ * - Revisión y asignación de puntaje a Respuestas Breves y Fotos de Cuaderno
+ * - Volcado directo de puntajes finales a la Planilla Oficial del MEC (ACT / PROY)
  */
 
 window.DOC_CTX = {
@@ -16,16 +19,16 @@ const TIPOS_ITEM_360 = [
   { id: "doble",        ic: "⚖️", nombre: "Alternativa doble",  desc: "Verdadero/Falso o Sí/No." },
   { id: "pareamiento",  ic: "🔗", nombre: "Correspondencia",    desc: "Unir cada elemento con su par." },
   { id: "ordenamiento", ic: "🔢", nombre: "Jerarquización",     desc: "Poner los elementos en orden." },
-  { id: "breve",        ic: "✍️", nombre: "Respuesta breve",    desc: "Completar o redactar respuesta." }
+  { id: "breve",        ic: "✍️", nombre: "Respuesta breve",    desc: "Completar o redactar respuesta (revisa el docente)." }
 ];
 
 function iniciarModuloDocente(data) {
   const items = [
     { id: "panel", ic: "📊", label: "Panel", sub: "Resumen y curso" },
     { id: "asistencia", ic: "✅", label: "Asistencia", sub: "Toma de lista" },
-    { id: "tareas", ic: "✨", label: "Tareas y Exámenes", sub: "6 tipos de reactivos" },
+    { id: "tareas", ic: "✨", label: "Tareas y Exámenes", sub: "Crear, revisar y volcar" },
     { id: "cotejo", ic: "☑️", label: "Lista de cotejo", sub: "10 indicadores" },
-    { id: "notas", ic: "📈", label: "Calificaciones", sub: "Puntajes y Planilla Oficial" },
+    { id: "notas", ic: "📈", label: "Calificaciones", sub: "Puntajes y Planilla MEC" },
     { id: "informes", ic: "📄", label: "Informes", sub: "Trimestrales" },
     { id: "uniforme", ic: "👕", label: "Uniforme", sub: "Completo / incompleto" },
     { id: "aporte", ic: "🤝", label: "Aporte voluntario", sub: "Total / parcial / pend." },
@@ -51,6 +54,10 @@ async function cargarCursoDocente(idx) {
   DOC_CTX.curso = await res.json();
 }
 
+function docEsc_(s) {
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
 function renderVistaDocente(sec) {
   const c = document.getElementById("appContent");
   const asigs = APP.sesion.asignaciones || [];
@@ -72,11 +79,12 @@ function renderVistaDocente(sec) {
   const hoy = new Date().toISOString().split("T")[0];
 
   if (sec === "panel") {
+    const porRevisar = entregas.filter(e => String(e.Estado_Revision || "").toUpperCase() === "PENDIENTE_REVISION").length;
     c.innerHTML = selectorCursoHTML + `
       <div class="kpis">
         <div class="kpi blue"><span>Alumnos</span><b>${alumnos.length}</b><small>${DOC_CTX.asig.Grado_Curso} "${DOC_CTX.asig.Seccion}"</small></div>
-        <div class="kpi green"><span>Tareas Activas</span><b>${tareas.length}</b><small>${DOC_CTX.asig.Materia}</small></div>
-        <div class="kpi amber"><span>Evaluaciones</span><b>${evaluaciones.length}</b><small>En planilla</small></div>
+        <div class="kpi green"><span>Tareas / Exámenes</span><b>${tareas.length}</b><small>${DOC_CTX.asig.Materia}</small></div>
+        <div class="kpi amber"><span>Por revisar</span><b>${porRevisar}</b><small>Respuestas breves / fotos</small></div>
         <div class="kpi navy"><span>Mensajes</span><b>${mensajes.length}</b><small>De familias</small></div>
       </div>
       <div class="card">
@@ -84,8 +92,8 @@ function renderVistaDocente(sec) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
           <button class="btn btn-primary" onclick="seleccionarMenu('asistencia')">✅ Pasar Lista</button>
           <button class="btn btn-success" onclick="seleccionarMenu('tareas');docAbrirBuilderInteractiva()">✨ Crear Examen / Tarea Interactiva</button>
+          <button class="btn btn-ghost" onclick="seleccionarMenu('tareas')">📥 Revisar Entregas (${entregas.length})</button>
           <button class="btn btn-ghost" onclick="seleccionarMenu('cotejo')">☑️ Lista de Cotejo (10)</button>
-          <button class="btn btn-whatsapp" onclick="seleccionarMenu('whatsapp')">💬 Avisos WhatsApp</button>
         </div>
       </div>
     `;
@@ -126,8 +134,8 @@ function renderVistaDocente(sec) {
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
           <div>
-            <div class="card-title">✨ Tareas y Evaluaciones Interactivas</div>
-            <div class="card-sub" style="margin:0">Construya cuestionarios con los 6 tipos de reactivos o tareas con foto de cuaderno</div>
+            <div class="card-title">✨ Tareas y Evaluaciones</div>
+            <div class="card-sub" style="margin:0">Cree exámenes interactivos o tareas de cuaderno, revise respuestas breves y envíe notas a la Planilla MEC</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn btn-ghost" onclick="docAbrirModalCuaderno()">📸 + Tarea de Cuaderno</button>
@@ -138,7 +146,8 @@ function renderVistaDocente(sec) {
         <div style="margin-top:14px">
           ${tareas.map(t => {
             const idTar = String(t.ID_Tarea).trim();
-            const cantEnt = entregas.filter(e => String(e.ID_Tarea).trim() === idTar).length;
+            const entsTar = entregas.filter(e => String(e.ID_Tarea).trim() === idTar);
+            const pendRev = entsTar.filter(e => String(e.Estado_Revision || "").toUpperCase() === "PENDIENTE_REVISION").length;
             let cfg = {};
             try { cfg = JSON.parse(t.Consigna_Preguntas_JSON || "{}"); } catch (e) {}
             const cantItems = (cfg.preguntas || []).length;
@@ -146,34 +155,41 @@ function renderVistaDocente(sec) {
               <div class="list-item" style="align-items:flex-start;border-left:4px solid ${t.Tipo_Tarea === 'INTERACTIVA' ? 'var(--green)' : 'var(--blue)'}">
                 <div class="avatar">${t.Tipo_Tarea === "INTERACTIVA" ? "✨" : "📸"}</div>
                 <div style="flex:1">
-                  <b>${t.Titulo}</b>
+                  <b>${docEsc_(t.Titulo)}</b>
                   <span class="pill ${t.Tipo_Tarea === 'INTERACTIVA' ? 'pill-green' : 'pill-gray'}">${t.Tipo_Tarea === 'INTERACTIVA' ? 'INTERACTIVA' : 'CUADERNO'}</span>
                   <div style="font-size:12px;color:var(--muted);margin-top:3px">
                     Turno: ${t.Turno_Destino} · Puntaje total: <b>${t.Total_Puntos} pts</b> ${cantItems ? `· ${cantItems} ítems` : ""}
                   </div>
-                  <div style="margin-top:6px">
-                    <span class="pill pill-blue">📊 ${cantEnt} / ${alumnos.length} entregados</span>
+                  <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+                    <span class="pill pill-blue">📊 ${entsTar.length} / ${alumnos.length} entregados</span>
+                    ${pendRev > 0 ? `<span class="pill pill-amber">✍️ ${pendRev} por calificar respuesta breve</span>` : ""}
                   </div>
                 </div>
-                <button class="btn btn-ghost" onclick="document.getElementById('selTarSeg').value='${idTar}';docRenderEntregas()">Ver entregas</button>
+                <button class="btn btn-primary" onclick="document.getElementById('selTarSeg').value='${idTar}';docRenderEntregas();document.getElementById('cardSeguimiento').scrollIntoView({behavior:'smooth'})">👁️ Revisar</button>
               </div>
             `;
           }).join("") || "<p style='color:var(--muted);font-size:13px'>No hay tareas publicadas en esta materia todavía.</p>"}
         </div>
       </div>
 
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
-          <div class="card-title" style="margin:0">📥 Seguimiento por alumno y envío a planilla</div>
+      <div class="card" id="cardSeguimiento">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+          <div>
+            <div class="card-title" style="margin:0">📥 Seguimiento, calificación manual y Planilla Oficial MEC</div>
+            <div class="card-sub" style="margin:0">Toque <b>Revisar / Calificar</b> en cada alumno para ver su examen y puntuar respuestas breves</div>
+          </div>
           <button class="btn btn-ghost" onclick="docRefrescarEntregas()">🔄 Recargar entregas</button>
         </div>
         <select id="selTarSeg" class="select" onchange="docRenderEntregas()" style="margin-bottom:10px">
-          ${tareas.map(t => `<option value="${t.ID_Tarea}">${t.Titulo} (${t.Tipo_Tarea} · ${t.Total_Puntos} pts)</option>`).join("") || "<option value=''>Sin tareas</option>"}
+          ${tareas.map(t => `<option value="${t.ID_Tarea}">${docEsc_(t.Titulo)} (${t.Tipo_Tarea} · ${t.Total_Puntos} pts)</option>`).join("") || "<option value=''>Sin tareas</option>"}
         </select>
         <div id="boxEntregas"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-          <button class="btn btn-ghost" onclick="docTrasladarAPlanilla()">📊 Guardar en Calificaciones App</button>
-          <button class="btn btn-success" onclick="docAbrirModalVolcarOficial('TAREA')">📤 Escribir directo en Planilla Oficial (ACT/PROY)</button>
+        <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+          <span style="font-size:12px;color:var(--muted)">Una vez calificadas las entregas, envíe los puntajes a la planilla:</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="docTrasladarAPlanilla()">📊 Guardar en Calificaciones App</button>
+            <button class="btn btn-success" onclick="docAbrirModalVolcarOficial('TAREA')">📤 Guardar en Planilla Oficial MEC (ACT/PROY)</button>
+          </div>
         </div>
       </div>
     `;
@@ -199,14 +215,14 @@ function renderVistaDocente(sec) {
   if (sec === "notas") {
     c.innerHTML = selectorCursoHTML + `
       <div class="card">
-        <div class="card-title">📈 Calificaciones por materia y Planilla Oficial</div>
+        <div class="card-title">📈 Calificaciones por materia y Planilla Oficial MEC</div>
         <select id="selEval" class="select" onchange="docRenderNotas()" style="margin-bottom:10px">
-          ${evaluaciones.map(ev => `<option value="${ev.ID_Eval}">Etapa ${ev.Etapa} — ${ev.Titulo_Actividad} (${ev.Total_Puntos} pts)</option>`).join("") || "<option value=''>Sin evaluaciones</option>"}
+          ${evaluaciones.map(ev => `<option value="${ev.ID_Eval}">Etapa ${ev.Etapa} — ${docEsc_(ev.Titulo_Actividad)} (${ev.Total_Puntos} pts)</option>`).join("") || "<option value=''>Sin evaluaciones</option>"}
         </select>
         <div id="boxGrillaNotas"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
           <button class="btn btn-primary" onclick="docGuardarNotas()">💾 Guardar en App</button>
-          <button class="btn btn-success" onclick="docAbrirModalVolcarOficial('EVAL')">📤 Escribir directo en Planilla Oficial (ACT/PROY)</button>
+          <button class="btn btn-success" onclick="docAbrirModalVolcarOficial('EVAL')">📤 Escribir directo en Planilla Oficial MEC (ACT/PROY)</button>
         </div>
       </div>
     `;
@@ -219,7 +235,7 @@ function renderVistaDocente(sec) {
         <div class="card-title">📄 Informes trimestrales por alumno</div>
         <div class="grid2" style="margin-bottom:8px">
           <select id="infTrim" class="select"><option value="1er Trimestre">1.er Trimestre</option><option value="2do Trimestre">2.do Trimestre</option><option value="3er Trimestre">3.er Trimestre</option></select>
-          <select id="infAl" class="select">${alumnos.map(al => `<option value="${al.CI_Alumno}">${al.Apellidos_Nombres}</option>`).join("")}</select>
+          <select id="infAl" class="select">${alumnos.map(al => `<option value="${al.CI_Alumno}">${docEsc_(al.Apellidos_Nombres)}</option>`).join("")}</select>
         </div>
         <textarea id="infTxt" class="textarea" placeholder="Redacte el informe pedagógico trimestral..." style="margin-bottom:10px"></textarea>
         <button class="btn btn-primary" onclick="docGuardarInforme()">💾 Guardar informe</button>
@@ -234,7 +250,7 @@ function renderVistaDocente(sec) {
         <input id="uniFecha" type="date" class="input" value="${hoy}" style="margin-bottom:10px">
         ${alumnos.map(al => `
           <div class="list-item">
-            <div style="flex:1"><b>${al.Apellidos_Nombres}</b></div>
+            <div style="flex:1"><b>${docEsc_(al.Apellidos_Nombres)}</b></div>
             <select class="select uni-sel" data-ci="${al.CI_Alumno}" style="width:170px">
               <option value="Completo">✅ Completo</option>
               <option value="Incompleto">⚠️ Incompleto</option>
@@ -253,7 +269,7 @@ function renderVistaDocente(sec) {
         <select id="apoEtapa" class="select" style="margin-bottom:10px"><option value="Anual 2027">Aporte Anual</option><option value="1ra Etapa">1.ª Etapa</option><option value="2da Etapa">2.ª Etapa</option></select>
         ${alumnos.map(al => `
           <div class="list-item">
-            <div style="flex:1"><b>${al.Apellidos_Nombres}</b></div>
+            <div style="flex:1"><b>${docEsc_(al.Apellidos_Nombres)}</b></div>
             <select class="select apo-sel" data-ci="${al.CI_Alumno}" style="width:160px">
               <option value="Total">✅ Total</option>
               <option value="Parcial">🟡 Parcial</option>
@@ -278,8 +294,8 @@ function renderVistaDocente(sec) {
         </select>
         ${alumnos.map(al => `
           <div class="list-item">
-            <div style="flex:1"><b>${al.Apellidos_Nombres}</b><br><small style="color:var(--muted)">Enc: ${al.Nombre_Encargado || "—"} (${al.WhatsApp_Encargado || "Sin tel."})</small></div>
-            <button class="btn btn-whatsapp" onclick="docAbrirWsp('${al.WhatsApp_Encargado}','${al.Apellidos_Nombres}')">📲 Enviar</button>
+            <div style="flex:1"><b>${docEsc_(al.Apellidos_Nombres)}</b><br><small style="color:var(--muted)">Enc: ${docEsc_(al.Nombre_Encargado || "—")} (${al.WhatsApp_Encargado || "Sin tel."})</small></div>
+            <button class="btn btn-whatsapp" onclick="docAbrirWsp('${al.WhatsApp_Encargado}','${docEsc_(al.Apellidos_Nombres)}')">📲 Enviar</button>
           </div>
         `).join("")}
       </div>
@@ -290,11 +306,11 @@ function renderVistaDocente(sec) {
     c.innerHTML = selectorCursoHTML + `
       <div class="card">
         <div class="card-title">✉️ Mensajes con padres y encargados</div>
-        <select id="msgAl" class="select" style="margin-bottom:8px">${alumnos.map(al => `<option value="${al.CI_Alumno}">${al.Apellidos_Nombres}</option>`).join("")}</select>
+        <select id="msgAl" class="select" style="margin-bottom:8px">${alumnos.map(al => `<option value="${al.CI_Alumno}">${docEsc_(al.Apellidos_Nombres)}</option>`).join("")}</select>
         <input id="msgTxt" class="input" placeholder="Escriba su mensaje o respuesta..." style="margin-bottom:8px">
         <button class="btn btn-primary" onclick="docEnviarMsg()">📤 Enviar mensaje</button>
         <div style="margin-top:14px">
-          ${mensajes.slice().reverse().map(m => `<div class="list-item"><div><b>${m.Remitente_Nombre}</b> <small>(${m.Fecha_Hora})</small><br>${m.Texto}</div></div>`).join("") || "<small>Sin mensajes aún.</small>"}
+          ${mensajes.slice().reverse().map(m => `<div class="list-item"><div><b>${docEsc_(m.Remitente_Nombre)}</b> <small>(${m.Fecha_Hora})</small><br>${docEsc_(m.Texto)}</div></div>`).join("") || "<small>Sin mensajes aún.</small>"}
         </div>
       </div>
     `;
@@ -309,7 +325,7 @@ function renderVistaDocente(sec) {
           let leidos = [];
           try { leidos = JSON.parse(av.Leido_Por_JSON || "[]"); } catch (e) {}
           const ok = leidos.some(l => String(l.ci) === ci);
-          return `<div class="list-item"><div style="flex:1"><b>${av.Titulo}</b> <small>(${av.Fecha})</small><p style="margin-top:4px;font-size:13px">${av.Mensaje}</p></div>${ok ? `<span class="pill pill-green">✓ Leído</span>` : `<button class="btn btn-primary" onclick="docConfirmarAviso('${av.ID_Aviso}',this)">Confirmar lectura</button>`}</div>`;
+          return `<div class="list-item"><div style="flex:1"><b>${docEsc_(av.Titulo)}</b> <small>(${av.Fecha})</small><p style="margin-top:4px;font-size:13px">${docEsc_(av.Mensaje)}</p></div>${ok ? `<span class="pill pill-green">✓ Leído</span>` : `<button class="btn btn-primary" onclick="docConfirmarAviso('${av.ID_Aviso}',this)">Confirmar lectura</button>`}</div>`;
         }).join("") || "<small>Sin circulares internas.</small>"}
       </div>
     `;
@@ -320,7 +336,7 @@ function renderVistaDocente(sec) {
       <div class="card">
         <div class="card-title">📚 Cuadernillos del MEC, PDFs y Plataformas</div>
         ${(APP.sesion.recursos || []).map(r => `
-          <div class="list-item"><div style="flex:1"><b>${r.Titulo}</b><br><small>${r.Grado_Curso} · ${r.Materia}</small></div><a href="${r.URL_Enlace}" target="_blank" class="btn btn-ghost">Abrir ${r.Tipo_Recurso} ↗</a></div>
+          <div class="list-item"><div style="flex:1"><b>${docEsc_(r.Titulo)}</b><br><small>${r.Grado_Curso} · ${r.Materia}</small></div><a href="${r.URL_Enlace}" target="_blank" class="btn btn-ghost">Abrir ${r.Tipo_Recurso} ↗</a></div>
         `).join("") || "<small>Aún no hay recursos cargados.</small>"}
       </div>
     `;
@@ -328,8 +344,305 @@ function renderVistaDocente(sec) {
 }
 
 /* ============================================================================
- * CONSTRUCTOR VISUAL DE EXÁMENES Y TAREAS INTERACTIVAS (MODELO ESC. 1281)
- * Cada clic en un botón de tipo agrega una tarjeta completa con sus propios campos.
+ * SEGUIMIENTO DETALLADO Y CALIFICACIÓN MANUAL DE RESPUESTA BREVE / CUADERNO
+ * ========================================================================== */
+
+async function docRefrescarEntregas() {
+  const idx = document.getElementById("selCursoDocActivo")?.value || 0;
+  toast("⏳ Actualizando entregas desde Drive...");
+  await cargarCursoDocente(idx);
+  docRenderEntregas();
+  toast("✅ Entregas actualizadas");
+}
+
+function docRenderEntregas() {
+  const idTar = String(document.getElementById("selTarSeg")?.value || "").trim();
+  const box = document.getElementById("boxEntregas");
+  if (!box || !idTar) return;
+  const tar = (DOC_CTX.curso.tareas || []).find(t => String(t.ID_Tarea).trim() === idTar) || {};
+  const ents = (DOC_CTX.curso.entregas || []).filter(e => String(e.ID_Tarea).trim() === idTar);
+
+  box.innerHTML = (DOC_CTX.curso.alumnos || []).map((al, idx) => {
+    const ciAl = String(al.CI_Alumno).replace(/\D/g, "");
+    const e = ents.find(x => String(x.CI_Alumno).replace(/\D/g, "") === ciAl);
+    const estRev = String(e?.Estado_Revision || "").toUpperCase();
+    const pendRev = estRev === "PENDIENTE_REVISION";
+
+    return `
+      <div class="list-item" style="flex-wrap:wrap;gap:8px">
+        <div class="avatar">${idx + 1}</div>
+        <div style="flex:1;min-width:180px">
+          <b>${docEsc_(al.Apellidos_Nombres)}</b><br>
+          <small style="color:var(--muted)">CI: ${ciAl} ${e ? `· Entregado: ${String(e.Fecha_Entrega).slice(0, 10)}` : ""}</small>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          ${e ? `
+            <span class="pill ${pendRev ? 'pill-amber' : 'pill-green'}">
+              ${pendRev ? '✍️ Por revisar' : '✅'} ${e.Puntaje_Obtenido} / ${tar.Total_Puntos} pts
+            </span>
+            <button class="btn btn-primary" style="padding:6px 11px;font-size:12px" onclick="docAbrirRevisionAlumno('${idTar}', '${ciAl}')">
+              👁️ Revisar / Calificar
+            </button>
+          ` : `<span class="pill pill-gray">⏳ Pendiente</span>`}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+/**
+ * Abre el examen o tarea entregada por un alumno específico, muestra cada ítem
+ * y permite asignar puntaje a las respuestas breves (o a la foto de cuaderno).
+ */
+function docAbrirRevisionAlumno(idTar, ciAl) {
+  const tar = (DOC_CTX.curso.tareas || []).find(t => String(t.ID_Tarea).trim() === String(idTar).trim());
+  const al = (DOC_CTX.curso.alumnos || []).find(a => String(a.CI_Alumno).replace(/\D/g, "") === String(ciAl).replace(/\D/g, ""));
+  const ent = (DOC_CTX.curso.entregas || []).find(e => String(e.ID_Tarea).trim() === String(idTar).trim() && String(e.CI_Alumno).replace(/\D/g, "") === String(ciAl).replace(/\D/g, ""));
+
+  if (!tar || !ent) return toast("No se encontró la entrega.");
+
+  let cfg = {};
+  try { cfg = JSON.parse(tar.Consigna_Preguntas_JSON || "{}"); } catch (e) {}
+  let respObj = {};
+  try { respObj = JSON.parse(ent.Respuestas_JSON || "{}"); } catch (e) {}
+
+  // Si es tarea de cuaderno con foto
+  if (tar.Tipo_Tarea !== "INTERACTIVA") {
+    openModal(`
+      <h3 style="color:var(--navy);margin:0 0 4px">📸 Revisión de Tarea de Cuaderno</h3>
+      <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px">
+        Estudiante: <b>${docEsc_(al?.Apellidos_Nombres || ciAl)}</b> · Máximo: <b>${tar.Total_Puntos} pts</b>
+      </div>
+      ${ent.Foto_URL
+        ? `<div style="margin-bottom:12px"><a href="${ent.Foto_URL}" target="_blank" class="btn btn-primary" style="width:100%;justify-content:center">🖼️ Abrir fotografía en Google Drive ↗</a></div>`
+        : `<p style="color:var(--muted)">El alumno no adjuntó fotografía.</p>`}
+      <label style="font-size:12px;font-weight:700">Puntaje asignado (0 a ${tar.Total_Puntos} pts):</label>
+      <input type="number" id="revPuntajeManual" class="input" min="0" max="${tar.Total_Puntos}" step="0.5" value="${ent.Puntaje_Obtenido || 0}" style="margin:6px 0 14px">
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button class="btn btn-ghost" onclick="closeModal()">Cerrar</button>
+        <button class="btn btn-success" onclick="docGuardarRevisionCuaderno('${idTar}', '${ciAl}')">💾 Guardar calificación</button>
+      </div>
+    `);
+    return;
+  }
+
+  // Si es examen / tarea interactiva
+  const pregs = cfg.preguntas || [];
+  const manualPrev = respObj.__manual || {};
+  window.DOC_REV_ACTUAL = { idTar, ciAl, tar, ent, respObj, manual: { ...manualPrev } };
+
+  const itemsHTML = pregs.map((p, idx) => {
+    const tipo = String(p.tipo || "unica").toLowerCase();
+    const pts = Number(p.puntos || p.pts || 1);
+    const resp = respObj[p.id];
+    let detalleHTML = "";
+    let autoPts = 0;
+    let estadoBadge = "";
+
+    if (tipo === "unica") {
+      const ops = p.opciones || [];
+      const corr = Array.isArray(p.correctas) ? Number(p.correctas[0]) : -1;
+      const ok = Number(resp) === corr;
+      autoPts = ok ? pts : 0;
+      estadoBadge = ok ? `<span class="pill pill-green">✅ ${autoPts}/${pts} pts</span>` : `<span class="pill pill-red">❌ 0/${pts} pts</span>`;
+      detalleHTML = `
+        <div style="font-size:12.5px;margin-top:4px">
+          Marcó: <b>${resp !== undefined && ops[resp] ? docEsc_(ops[resp]) : "(Sin responder)"}</b><br>
+          Correcta: <span style="color:var(--green);font-weight:700">${ops[corr] ? docEsc_(ops[corr]) : "—"}</span>
+        </div>
+      `;
+    } else if (tipo === "multiple") {
+      const ops = p.opciones || [];
+      const sel = Array.isArray(resp) ? resp.map(Number) : [];
+      const okArr = (p.correctas || []).map(Number);
+      const aciertos = okArr.filter(i => sel.includes(i)).length;
+      const errores = sel.filter(i => !okArr.includes(i)).length;
+      const frac = okArr.length ? Math.max(0, (aciertos - errores) / okArr.length) : 0;
+      autoPts = Math.round(pts * frac * 10) / 10;
+      estadoBadge = autoPts === pts ? `<span class="pill pill-green">✅ ${autoPts}/${pts} pts</span>` : `<span class="pill pill-amber">${autoPts}/${pts} pts</span>`;
+      detalleHTML = `
+        <div style="font-size:12.5px;margin-top:4px">
+          Marcó: <b>${sel.length ? sel.map(i => docEsc_(ops[i])).join(", ") : "(Ninguna)"}</b><br>
+          Correctas: <span style="color:var(--green);font-weight:700">${okArr.map(i => docEsc_(ops[i])).join(", ")}</span>
+        </div>
+      `;
+    } else if (tipo === "doble" || tipo === "vf") {
+      const ops = (Array.isArray(p.opciones) && p.opciones.length === 2) ? p.opciones : ["Verdadero", "Falso"];
+      const ok = Number(resp) === Number(p.correcta);
+      autoPts = ok ? pts : 0;
+      estadoBadge = ok ? `<span class="pill pill-green">✅ ${autoPts}/${pts} pts</span>` : `<span class="pill pill-red">❌ 0/${pts} pts</span>`;
+      detalleHTML = `
+        <div style="font-size:12.5px;margin-top:4px">
+          Eligió: <b>${resp !== undefined && ops[resp] ? docEsc_(ops[resp]) : "(Sin responder)"}</b> ·
+          Correcta: <span style="color:var(--green);font-weight:700">${ops[p.correcta] ? docEsc_(ops[p.correcta]) : "—"}</span>
+        </div>
+      `;
+    } else if (tipo === "pareamiento" || tipo === "correspondencia") {
+      const pares = p.pares || [];
+      const dadas = Array.isArray(resp) ? resp : [];
+      const bien = pares.filter((par, i) => String(dadas[i] || "").trim().toLowerCase() === String(par.der || "").trim().toLowerCase()).length;
+      autoPts = pares.length ? Math.round(pts * (bien / pares.length) * 10) / 10 : 0;
+      estadoBadge = `<span class="pill ${autoPts === pts ? 'pill-green' : 'pill-amber'}">${autoPts}/${pts} pts</span>`;
+      detalleHTML = pares.map((par, i) => `<div style="font-size:12px">${docEsc_(par.izq)} → <b>${docEsc_(dadas[i] || "—")}</b> ${String(dadas[i] || "").trim().toLowerCase() === String(par.der || "").trim().toLowerCase() ? "✅" : `❌ (era ${docEsc_(par.der)})`}</div>`).join("");
+    } else if (tipo === "ordenamiento" || tipo === "jerarquizacion") {
+      const items = p.items || [];
+      const dados = Array.isArray(resp) ? resp : [];
+      const bien = items.filter((_, pos) => Number(dados[pos]) === pos).length;
+      autoPts = items.length ? Math.round(pts * (bien / items.length) * 10) / 10 : 0;
+      estadoBadge = `<span class="pill ${autoPts === pts ? 'pill-green' : 'pill-amber'}">${autoPts}/${pts} pts</span>`;
+      detalleHTML = `<div style="font-size:12px">Orden del alumno: ${dados.map(k => docEsc_(items[k] || "")).join(" → ")}</div>`;
+    } else {
+      // RESPUESTA BREVE: permite asignar puntaje manual
+      const ptsGuardados = manualPrev[p.id] !== undefined ? Number(manualPrev[p.id]) : 0;
+      const yaCalificado = manualPrev[p.id] !== undefined;
+      estadoBadge = `<span id="badgeBreve_${p.id}" class="pill ${yaCalificado ? 'pill-green' : 'pill-amber'}">${yaCalificado ? '✅ Calificado' : '✍️ Asignar puntaje'}: ${ptsGuardados}/${pts} pts</span>`;
+      detalleHTML = `
+        <div style="background:#fff;border:1.5px solid #93C5FD;border-radius:8px;padding:8px 10px;margin-top:6px;font-size:13px">
+          <span style="font-size:11px;color:var(--muted);display:block">Respuesta escrita por el estudiante:</span>
+          <b>${resp ? docEsc_(resp) : "<i style='color:var(--muted)'>(En blanco)</i>"}</b>
+        </div>
+        ${(p.aceptadas && p.aceptadas.length) ? `<div style="font-size:11px;color:var(--muted);margin-top:3px">Guía / respuesta esperada: ${docEsc_(p.aceptadas.join(" / "))}</div>` : ""}
+        <div style="display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap">
+          <span style="font-size:11.5px;font-weight:700">Puntaje:</span>
+          <button type="button" class="btn btn-success" style="padding:4px 9px;font-size:11.5px" onclick="docSetPuntajeBreve(${p.id}, ${pts}, ${pts})">✅ Correcta (${pts} pts)</button>
+          <button type="button" class="btn btn-ghost" style="padding:4px 9px;font-size:11.5px" onclick="docSetPuntajeBreve(${p.id}, ${Math.round(pts * 5) / 10}, ${pts})">🟡 Mitad (${Math.round(pts * 5) / 10})</button>
+          <button type="button" class="btn btn-ghost" style="padding:4px 9px;font-size:11.5px;color:#B91C1C" onclick="docSetPuntajeBreve(${p.id}, 0, ${pts})">❌ 0 pts</button>
+          <input type="number" id="inpBreve_${p.id}" class="input" min="0" max="${pts}" step="0.5" value="${ptsGuardados}" onchange="docSetPuntajeBreve(${p.id}, Number(this.value)||0, ${pts})" style="width:72px;padding:4px 6px;font-size:12px">
+        </div>
+      `;
+    }
+
+    return `
+      <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;margin-bottom:8px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+          <div style="font-size:13px;font-weight:700"><b>${idx + 1}.</b> ${docEsc_(p.q || "")}</div>
+          ${estadoBadge}
+        </div>
+        ${detalleHTML}
+      </div>
+    `;
+  }).join("");
+
+  openModal(`
+    <h3 style="color:var(--navy);margin:0 0 2px">👁️ Examen entregado — ${docEsc_(al?.Apellidos_Nombres || ciAl)}</h3>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
+      ${docEsc_(tar.Titulo)} · Puntaje total actual: <b id="lblTotalRevision">${ent.Puntaje_Obtenido}</b> / <b>${tar.Total_Puntos} pts</b>
+    </div>
+    <div style="max-height:380px;overflow:auto;padding-right:2px">
+      ${itemsHTML}
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+      <button class="btn btn-ghost" onclick="closeModal()">Cerrar</button>
+      <button class="btn btn-success" onclick="docGuardarRevisionInteractiva()">💾 Guardar calificación final</button>
+    </div>
+  `);
+  docRecalcularTotalRevision();
+}
+
+function docSetPuntajeBreve(pid, val, maxPts) {
+  const limpio = Math.max(0, Math.min(maxPts, Number(val) || 0));
+  window.DOC_REV_ACTUAL.manual[pid] = limpio;
+  const inp = document.getElementById(`inpBreve_${pid}`);
+  if (inp) inp.value = limpio;
+  const badge = document.getElementById(`badgeBreve_${pid}`);
+  if (badge) {
+    badge.className = "pill pill-green";
+    badge.textContent = `✅ Calificado: ${limpio}/${maxPts} pts`;
+  }
+  docRecalcularTotalRevision();
+}
+
+function docRecalcularTotalRevision() {
+  const ctx = window.DOC_REV_ACTUAL;
+  if (!ctx) return 0;
+  let cfg = {};
+  try { cfg = JSON.parse(ctx.tar.Consigna_Preguntas_JSON || "{}"); } catch (e) {}
+  let total = 0;
+
+  for (const p of (cfg.preguntas || [])) {
+    const tipo = String(p.tipo || "unica").toLowerCase();
+    const pts = Number(p.puntos || p.pts || 1);
+    const resp = ctx.respObj[p.id];
+
+    if (tipo === "unica") {
+      const corr = Array.isArray(p.correctas) ? Number(p.correctas[0]) : -1;
+      if (Number(resp) === corr) total += pts;
+    } else if (tipo === "multiple") {
+      const sel = Array.isArray(resp) ? resp.map(Number) : [];
+      const ok = (p.correctas || []).map(Number);
+      if (ok.length) {
+        const ac = ok.filter(i => sel.includes(i)).length;
+        const err = sel.filter(i => !ok.includes(i)).length;
+        total += Math.round(pts * Math.max(0, (ac - err) / ok.length) * 10) / 10;
+      }
+    } else if (tipo === "doble" || tipo === "vf") {
+      if (Number(resp) === Number(p.correcta)) total += pts;
+    } else if (tipo === "pareamiento" || tipo === "correspondencia") {
+      const pares = p.pares || [];
+      const dadas = Array.isArray(resp) ? resp : [];
+      if (pares.length) {
+        const bien = pares.filter((par, i) => String(dadas[i] || "").trim().toLowerCase() === String(par.der || "").trim().toLowerCase()).length;
+        total += Math.round(pts * (bien / pares.length) * 10) / 10;
+      }
+    } else if (tipo === "ordenamiento" || tipo === "jerarquizacion") {
+      const items = p.items || [];
+      const dados = Array.isArray(resp) ? resp : [];
+      if (items.length) {
+        const bien = items.filter((_, pos) => Number(dados[pos]) === pos).length;
+        total += Math.round(pts * (bien / items.length) * 10) / 10;
+      }
+    } else {
+      total += Number(ctx.manual[p.id] || 0);
+    }
+  }
+
+  total = Math.round(total * 10) / 10;
+  const lbl = document.getElementById("lblTotalRevision");
+  if (lbl) lbl.textContent = total;
+  return total;
+}
+
+async function docGuardarRevisionInteractiva() {
+  const ctx = window.DOC_REV_ACTUAL;
+  if (!ctx) return;
+  const nuevoTotal = docRecalcularTotalRevision();
+  const nuevasResp = { ...ctx.respObj, __manual: ctx.manual };
+
+  closeModal();
+  toast("⏳ Guardando calificación en Drive...");
+  await apiPostEscuela({
+    action: "entregarTarea",
+    id_tarea: ctx.idTar,
+    ci_alumno: ctx.ciAl,
+    respuestas: nuevasResp,
+    foto_url: ctx.ent.Foto_URL || "",
+    puntaje_obtenido: nuevoTotal,
+    estado_revision: "CALIFICADO"
+  });
+  toast(`✅ Calificación actualizada: ${nuevoTotal} / ${ctx.tar.Total_Puntos} pts`);
+  await docRefrescarEntregas();
+}
+
+async function docGuardarRevisionCuaderno(idTar, ciAl) {
+  const pts = Number(document.getElementById("revPuntajeManual").value) || 0;
+  const ent = (DOC_CTX.curso.entregas || []).find(e => String(e.ID_Tarea).trim() === String(idTar).trim() && String(e.CI_Alumno).replace(/\D/g, "") === String(ciAl).replace(/\D/g, ""));
+  closeModal();
+  toast("⏳ Guardando calificación en Drive...");
+  await apiPostEscuela({
+    action: "entregarTarea",
+    id_tarea: idTar,
+    ci_alumno: ciAl,
+    respuestas: {},
+    foto_url: ent?.Foto_URL || "",
+    puntaje_obtenido: pts,
+    estado_revision: "CALIFICADO"
+  });
+  toast(`✅ Calificación guardada: ${pts} pts`);
+  await docRefrescarEntregas();
+}
+
+/* ============================================================================
+ * CONSTRUCTOR VISUAL DE EXÁMENES Y TAREAS INTERACTIVAS (6 TIPOS DE ÍTEMS)
  * ========================================================================== */
 
 function docAbrirBuilderInteractiva() {
@@ -338,10 +651,7 @@ function docAbrirBuilderInteractiva() {
     titulo: "",
     turno: DOC_CTX.asig.Turno || "Mañana",
     vence: hoy,
-    tiempo: "20 min",
-    intentos: 2,
     materialTexto: "",
-    materialUrl: "",
     items: []
   };
   docRenderBuilderModal();
@@ -390,7 +700,7 @@ function docRenderBuilderModal() {
     </div>
 
     <label style="font-size:12px;font-weight:700">Título de la evaluación o tarea</label>
-    <input class="input" value="${docEsc_(b.titulo)}" oninput="DOC_CTX.builder.titulo=this.value" placeholder="Ej: Evaluación de Proceso N° 1 — Comprensión Lectora" style="margin:4px 0 10px">
+    <input class="input" value="${docEsc_(b.titulo)}" oninput="DOC_CTX.builder.titulo=this.value" placeholder="Ej: Evaluación de Proceso N° 1" style="margin:4px 0 10px">
 
     <div class="grid2" style="margin-bottom:10px">
       <div>
@@ -409,7 +719,7 @@ function docRenderBuilderModal() {
 
     <div style="background:#F8FBFF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;margin-bottom:10px">
       <b style="font-size:12px;color:#12336B">📖 Material de lectura o consigna general (opcional)</b>
-      <textarea class="textarea" rows="2" oninput="DOC_CTX.builder.materialTexto=this.value" placeholder="Pegue aquí el texto base o indicaciones generales para el estudiante..." style="min-height:56px;margin-top:6px">${docEsc_(b.materialTexto)}</textarea>
+      <textarea class="textarea" rows="2" oninput="DOC_CTX.builder.materialTexto=this.value" placeholder="Pegue aquí el texto base o indicaciones generales..." style="min-height:56px;margin-top:6px">${docEsc_(b.materialTexto)}</textarea>
     </div>
 
     <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;margin-bottom:10px">
@@ -445,7 +755,7 @@ function docRenderTarjetaItemBuilder(it, i) {
           <button class="btn btn-ghost" style="padding:4px 7px;color:#B91C1C" onclick="docDelItemBuilder(${i})">🗑️</button>
         </div>
       </div>
-      <input class="input" value="${docEsc_(it.q)}" oninput="DOC_CTX.builder.items[${i}].q=this.value" placeholder="${it.tipo === 'breve' ? 'Enunciado (puede usar ___ para el espacio a completar)' : 'Escriba la consigna o pregunta...'}" style="margin-bottom:8px">
+      <input class="input" value="${docEsc_(it.q)}" oninput="DOC_CTX.builder.items[${i}].q=this.value" placeholder="${it.tipo === 'breve' ? 'Escriba la pregunta abierta o consigna...' : 'Escriba la consigna o pregunta...'}" style="margin-bottom:8px">
   `;
 
   let body = "";
@@ -461,7 +771,6 @@ function docRenderTarjetaItemBuilder(it, i) {
       </div>
     `).join("") + `
       <button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;margin-top:2px" onclick="DOC_CTX.builder.items[${i}].opciones.push('');docRenderBuilderModal()">+ Añadir opción</button>
-      <div style="font-size:11px;color:var(--muted);margin-top:4px">${it.tipo === "multiple" ? "Marque TODAS las casillas correctas." : "Marque el círculo de la única opción correcta."}</div>
     `;
   } else if (it.tipo === "doble") {
     body = `
@@ -494,23 +803,17 @@ function docRenderTarjetaItemBuilder(it, i) {
         <input class="input" value="${docEsc_(el)}" oninput="DOC_CTX.builder.items[${i}].items[${k}]=this.value" placeholder="Elemento en posición ${k + 1}" style="padding:6px 8px">
         <button class="btn btn-ghost" style="padding:4px 7px" onclick="DOC_CTX.builder.items[${i}].items.splice(${k},1);docRenderBuilderModal()">✕</button>
       </div>
-    `).join("") + `
-      <button class="btn btn-ghost" style="padding:4px 8px;font-size:11px" onclick="DOC_CTX.builder.items[${i}].items.push('');docRenderBuilderModal()">+ Añadir paso</button>
-      <div style="font-size:11px;color:var(--muted);margin-top:4px">Escríbalos en el ORDEN CORRECTO (1.º arriba, último abajo). Al alumno le saldrán mezclados.</div>
-    `;
+    `).join("") + `<button class="btn btn-ghost" style="padding:4px 8px;font-size:11px" onclick="DOC_CTX.builder.items[${i}].items.push('');docRenderBuilderModal()">+ Añadir paso</button>`;
   } else if (it.tipo === "breve") {
-    body = it.aceptadas.map((ac, k) => `
-      <div style="display:flex;gap:6px;align-items:center;margin-bottom:5px">
-        <span style="font-size:11px;color:var(--muted);min-width:75px">Resp. válida ${k + 1}:</span>
-        <input class="input" value="${docEsc_(ac)}" oninput="DOC_CTX.builder.items[${i}].aceptadas[${k}]=this.value" placeholder="Respuesta esperada exacta" style="padding:6px 8px">
+    body = `
+      <div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:7px 10px;font-size:11.5px;color:#92400E;margin-bottom:6px">
+        ✍️ El estudiante redactará su respuesta y quedará pendiente para que usted la revise y asigne el puntaje.
       </div>
-    `).join("") + `<button class="btn btn-ghost" style="padding:4px 8px;font-size:11px" onclick="DOC_CTX.builder.items[${i}].aceptadas.push('');docRenderBuilderModal()">+ Otra respuesta válida</button>`;
+      <input class="input" value="${docEsc_(it.aceptadas[0] || "")}" oninput="DOC_CTX.builder.items[${i}].aceptadas[0]=this.value" placeholder="Criterio de corrección / respuesta guía para el docente (opcional)" style="padding:6px 8px;font-size:12px">
+    `;
   }
 
-  return header + body + `
-      <input class="input" value="${docEsc_(it.explicacion || "")}" oninput="DOC_CTX.builder.items[${i}].explicacion=this.value" placeholder="Explicación o retroalimentación al corregir (opcional)" style="margin-top:8px;font-size:11.5px;padding:6px 8px">
-    </div>
-  `;
+  return header + body + `</div>`;
 }
 
 async function docPublicarBuilderInteractiva() {
@@ -548,9 +851,7 @@ async function docPublicarBuilderInteractiva() {
       itemLimpio.items = elems;
       itemLimpio.mezcla = elems.map((_, k) => k).sort(() => Math.random() - 0.5);
     } else if (it.tipo === "breve") {
-      const acep = it.aceptadas.map(x => x.trim()).filter(Boolean);
-      if (!acep.length) return toast(`Escriba una respuesta válida en el ítem ${i + 1}.`);
-      itemLimpio.aceptadas = acep;
+      itemLimpio.aceptadas = it.aceptadas.map(x => x.trim()).filter(Boolean);
     }
     preguntas.push(itemLimpio);
   }
@@ -614,37 +915,13 @@ async function docPublicarCuaderno() {
   recargarDatosApp();
 }
 
-function docEsc_(s) {
-  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-}
-
 /* ============================================================================
- * SEGUIMIENTO, VOLCADO A PLANILLA OFICIAL Y DEMÁS ACCIONES DOCENTES
+ * VOLCADO DIRECTO A PLANILLA OFICIAL DEL MEC (ACT 1..12 / PROY 1..4)
  * ========================================================================== */
-
-async function docRefrescarEntregas() {
-  const idx = document.getElementById("selCursoDocActivo")?.value || 0;
-  toast("⏳ Actualizando entregas desde Drive...");
-  await cargarCursoDocente(idx);
-  docRenderEntregas();
-  toast("✅ Entregas actualizadas");
-}
-
-function docRenderEntregas() {
-  const idTar = String(document.getElementById("selTarSeg")?.value || "").trim();
-  const box = document.getElementById("boxEntregas");
-  if (!box || !idTar) return;
-  const ents = (DOC_CTX.curso.entregas || []).filter(e => String(e.ID_Tarea).trim() === idTar);
-  box.innerHTML = (DOC_CTX.curso.alumnos || []).map(al => {
-    const ciAl = String(al.CI_Alumno).replace(/\D/g, "");
-    const e = ents.find(x => String(x.CI_Alumno).replace(/\D/g, "") === ciAl);
-    return `<div class="list-item"><div style="flex:1"><b>${al.Apellidos_Nombres}</b> ${e && e.Foto_URL ? `· <a href="${e.Foto_URL}" target="_blank">Ver foto Drive ↗</a>` : ""}</div><span class="pill ${e ? 'pill-green' : 'pill-amber'}">${e ? e.Puntaje_Obtenido + ' pts' : 'Pendiente'}</span></div>`;
-  }).join("");
-}
 
 async function docAbrirModalVolcarOficial(origen) {
   const asig = DOC_CTX.asig;
-  toast("⏳ Leyendo columnas de la planilla oficial...");
+  toast("⏳ Leyendo columnas de la planilla oficial del MEC...");
   const q = `action=getSlotsOficial&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&token=${encodeURIComponent(APP.escuela.token || "")}`;
   const res = await fetch(`${APP.escuela.urlScript}?${q}`);
   const data = await res.json();
@@ -654,11 +931,11 @@ async function docAbrirModalVolcarOficial(origen) {
   }
 
   openModal(`
-    <h3 style="color:var(--navy);margin-bottom:6px">📤 Guardar directamente en Planilla Oficial</h3>
+    <h3 style="color:var(--navy);margin-bottom:6px">📤 Guardar directamente en Planilla Oficial MEC</h3>
     <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">
       Hoja detectada: <b>${data.hoja}</b> · Los puntajes se escribirán en la fila de cada alumno según su cédula.
     </p>
-    <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">Seleccione la casilla de destino:</label>
+    <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">Seleccione la casilla de destino (ACT o PROY):</label>
     <select id="selSlotOficial" class="select" style="margin-bottom:14px">
       ${data.slots.map(s => `<option value="${s.col}">${s.label} — Máx actual: ${s.maxPt} pts (${s.cargados} notas)</option>`).join("")}
     </select>
@@ -692,7 +969,7 @@ async function docConfirmarVolcarOficial(origen) {
   }
 
   closeModal();
-  toast("⏳ Escribiendo notas en la planilla oficial...");
+  toast("⏳ Escribiendo notas en la planilla oficial del MEC...");
   const res = await apiPostEscuela({
     action: "volcarNotasAOficial",
     grado: asig.Grado_Curso, seccion: asig.Seccion, turno: asig.Turno,
@@ -754,7 +1031,7 @@ function docRenderNotas() {
   box.innerHTML = DOC_CTX.curso.alumnos.map(al => {
     const ciAl = String(al.CI_Alumno).replace(/\D/g, "");
     const n = DOC_CTX.curso.calificaciones.find(x => String(x.ID_Eval).trim() === idEv && String(x.CI_Alumno).replace(/\D/g, "") === ciAl);
-    return `<div class="list-item"><div style="flex:1"><b>${al.Apellidos_Nombres}</b></div><input type="number" class="input nota-inp" data-ci="${al.CI_Alumno}" value="${n ? n.Puntos_Logrados : ''}" max="${ev.Total_Puntos}" style="width:90px"></div>`;
+    return `<div class="list-item"><div style="flex:1"><b>${docEsc_(al.Apellidos_Nombres)}</b></div><input type="number" class="input nota-inp" data-ci="${al.CI_Alumno}" value="${n ? n.Puntos_Logrados : ''}" max="${ev.Total_Puntos}" style="width:90px"></div>`;
   }).join("");
 }
 

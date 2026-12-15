@@ -1,25 +1,25 @@
 /**
- * PORTAL ESTUDIANTES Y FAMILIAS (mod_familia.js) - ARCHIVO COMPLETO
- * Hoja de Evaluación Académica formal idéntica al modelo Esc. 1281:
- * Selección única, selección múltiple, alternativa doble (V/F - Sí/No),
- * correspondencia con desplegables, jerarquización con flechas ↑ ↓ y respuesta breve.
+ * PORTAL ESTUDIANTES Y FAMILIAS (mod_familia.js / mod_estudiante.js) - ARCHIVO COMPLETO
+ * - Estudiante: resuelve evaluaciones interactivas (6 tipos) y sube fotos de cuaderno.
+ * - Padre / Encargado: modo SOLO LECTURA en tareas, notas, asistencia, uniforme y aporte;
+ *   únicamente puede enviar mensajes o justificativos al docente.
  */
 
 window.FAM_EXAM = {
-  respuestas: {} // { [idTarea]: { [idPregunta]: valor } }
+  respuestas: {}
 };
 
 function iniciarModuloFamilia(data) {
   const esPadre = data.rolIngreso === "ENCARGADO";
   const items = [
-    { id: "inicio", ic: "🏠", label: "Inicio", sub: esPadre ? "Vista de encargado" : "Mi progreso" },
-    { id: "tareas", ic: "✨", label: esPadre ? "Tareas del hijo/a" : "Mis tareas", sub: "Evaluaciones y entregas" },
-    { id: "notas", ic: "📊", label: esPadre ? "Calificaciones" : "Mis notas", sub: "Boletín de proceso" },
-    { id: "asistencia", ic: "✅", label: esPadre ? "Asistencia" : "Mi asistencia", sub: "Registro mensual" },
-    { id: "uniforme", ic: "👕", label: "Uniforme", sub: "Control diario" },
-    ...(esPadre ? [{ id: "aporte", ic: "🤝", label: "Aporte voluntario", sub: "Estado por etapa" }] : []),
+    { id: "inicio", ic: "🏠", label: "Inicio", sub: esPadre ? "Solo lectura · Encargado" : "Mi progreso" },
+    { id: "tareas", ic: "✨", label: esPadre ? "Tareas del hijo/a" : "Mis tareas", sub: esPadre ? "Solo lectura" : "Evaluaciones y entregas" },
+    { id: "notas", ic: "📊", label: esPadre ? "Calificaciones" : "Mis notas", sub: esPadre ? "Solo lectura" : "Boletín de proceso" },
+    { id: "asistencia", ic: "✅", label: esPadre ? "Asistencia" : "Mi asistencia", sub: esPadre ? "Solo lectura" : "Registro mensual" },
+    { id: "uniforme", ic: "👕", label: "Uniforme", sub: esPadre ? "Solo lectura" : "Control diario" },
+    ...(esPadre ? [{ id: "aporte", ic: "🤝", label: "Aporte voluntario", sub: "Solo lectura" }] : []),
     { id: "avisos", ic: "📢", label: "Avisos", sub: "De docentes y dirección" },
-    ...(esPadre ? [{ id: "mensajes", ic: "✉️", label: "Mensajes", sub: "Hablar con docentes" }] : []),
+    ...(esPadre ? [{ id: "mensajes", ic: "✉️", label: "Mensajes", sub: "Escribir al docente" }] : []),
     { id: "recursos", ic: "📚", label: "Cuadernillos MEC", sub: "Material de estudio" }
   ];
   construirNavegacion(items, renderVistaFamilia);
@@ -64,19 +64,30 @@ function renderVistaFamilia(sec) {
     const pendientes = s.tareas.filter(t => !s.entregas.some(e => String(e.ID_Tarea).trim() === String(t.ID_Tarea).trim()));
     const presentes = s.asistencia.filter(a => a.Estado === "P").length;
     c.innerHTML = `
-      <div class="card" style="background:linear-gradient(135deg,var(--navy),var(--blue));color:#fff">
-        <div style="font-size:18px;font-weight:800">${esPadre ? "Portal de Padres / Encargados" : "¡Hola, " + al.Apellidos_Nombres + "!"}</div>
-        <div style="font-size:13px;opacity:.9;margin-top:4px">Estudiante: <b>${al.Apellidos_Nombres}</b> · ${al.Grado_Curso} "${al.Seccion}" — Turno ${al.Turno}</div>
+      <div class="card" style="background:linear-gradient(135deg,${esPadre ? '#166534,#059669' : 'var(--navy),var(--blue)'});color:#fff">
+        <div style="font-size:18px;font-weight:800">${esPadre ? "Portal de Padres y Encargados" : "¡Hola, " + famEsc_(al.Apellidos_Nombres) + "!"}</div>
+        <div style="font-size:13px;opacity:.92;margin-top:4px">
+          Estudiante: <b>${famEsc_(al.Apellidos_Nombres)}</b> · ${al.Grado_Curso} "${al.Seccion}" — Turno ${al.Turno}
+        </div>
+        ${esPadre ? `<div style="margin-top:8px"><span class="pill" style="background:rgba(255,255,255,.2);color:#fff;border:1px solid rgba(255,255,255,.3)">👁️ Modo Solo Lectura + Mensajes al Docente</span></div>` : ""}
       </div>
+
+      ${esPadre ? `
+        <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-left:4px solid #059669;padding:10px 14px;border-radius:10px;font-size:12.5px;color:#14532D;margin-bottom:14px">
+          👪 <b>Cuenta de Familia (Solo lectura):</b> Usted puede supervisar tareas, evaluaciones, asistencia, uniforme y calificaciones de su hijo/a. Las evaluaciones las responde únicamente el estudiante desde su acceso.
+        </div>
+      ` : ""}
+
       <div class="kpis">
         <div class="kpi amber"><span>Evaluaciones / Tareas</span><b>${pendientes.length}</b><small>Pendientes de entrega</small></div>
         <div class="kpi green"><span>Asistencias</span><b>${presentes}</b><small>Días presentes</small></div>
         <div class="kpi blue"><span>Calificaciones</span><b>${s.calificaciones.length}</b><small>Actividades evaluadas</small></div>
       </div>
+
       <div class="card">
         <div class="card-title">⚡ Accesos rápidos</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-primary" onclick="seleccionarMenu('tareas')">✨ Ver evaluaciones (${pendientes.length})</button>
+          <button class="btn btn-primary" onclick="seleccionarMenu('tareas')">✨ ${esPadre ? "Supervisar tareas (" + pendientes.length + " pend.)" : "Ver evaluaciones (" + pendientes.length + ")"}</button>
           <button class="btn btn-ghost" onclick="seleccionarMenu('notas')">📊 Ver calificaciones</button>
           ${esPadre ? `<button class="btn btn-ghost" onclick="seleccionarMenu('mensajes')">✉️ Escribir al docente</button>` : ""}
         </div>
@@ -85,6 +96,75 @@ function renderVistaFamilia(sec) {
   }
 
   if (sec === "tareas") {
+    // =========================================================================
+    // VISTA DE PADRES / ENCARGADOS: ESTRICTAMENTE SOLO LECTURA
+    // =========================================================================
+    if (esPadre) {
+      const bannerPadre = `
+        <div class="card" style="background:#EFF6FF;border:1px solid #BFDBFE;padding:12px 16px">
+          <div style="font-size:13px;font-weight:800;color:var(--navy)">👁️ Seguimiento de Tareas y Evaluaciones — Modo Solo Lectura</div>
+          <div style="font-size:12px;color:#334155;margin-top:2px">
+            Aquí visualiza el cumplimiento y las notas de <b>${famEsc_(al.Apellidos_Nombres)}</b>. Para realizar o entregar tareas, el estudiante debe ingresar con su propio perfil.
+          </div>
+        </div>
+      `;
+
+      const listaSoloLectura = s.tareas.map(t => {
+        const idTar = String(t.ID_Tarea).trim();
+        const ent = s.entregas.find(e => String(e.ID_Tarea).trim() === idTar);
+        let cfg = {};
+        try { cfg = JSON.parse(t.Consigna_Preguntas_JSON || "{}"); } catch (e) {}
+        const fechaVenc = famFormatearFecha_(t.Fecha_Vencimiento);
+        const pendRev = ent && String(ent.Estado_Revision || "").toUpperCase() === "PENDIENTE_REVISION";
+        const cantItems = (cfg.preguntas || []).length;
+
+        return `
+          <div class="card" style="border-left:5px solid ${ent ? (pendRev ? 'var(--amber)' : 'var(--green)') : '#94A3B8'}">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
+              <div style="flex:1;min-width:200px">
+                <span style="font-size:11px;font-weight:800;color:var(--blue);text-transform:uppercase">${t.Materia} · ${t.Tipo_Tarea === "INTERACTIVA" ? "Evaluación interactiva" : "Trabajo de cuaderno"}</span>
+                <div class="card-title" style="margin-top:2px">${famEsc_(t.Titulo)}</div>
+                <div class="card-sub" style="margin:0">
+                  Fecha límite: <b>${fechaVenc}</b> · Puntaje máximo: <b>${t.Total_Puntos} pts</b> ${cantItems ? `· ${cantItems} ítems` : ""}
+                </div>
+              </div>
+              <div>
+                ${ent
+                  ? `<span class="pill ${pendRev ? 'pill-amber' : 'pill-green'}" style="font-size:12.5px;padding:6px 12px">
+                      ${pendRev ? "⏳ Entregado (en revisión docente):" : "✅ Calificado:"} ${ent.Puntaje_Obtenido} / ${t.Total_Puntos} pts
+                    </span>`
+                  : `<span class="pill pill-red" style="font-size:12px;padding:6px 12px">⏳ Pendiente de entrega</span>`}
+              </div>
+            </div>
+
+            ${cfg.consigna ? `
+              <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12.5px;margin-top:10px;color:#334155">
+                <b>Consigna:</b> ${famEsc_(cfg.consigna)}
+              </div>
+            ` : ""}
+
+            <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <span style="font-size:11.5px;color:var(--muted)">
+                ${ent
+                  ? `Entregado el ${famFormatearFecha_(ent.Fecha_Entrega)} · Solo lectura`
+                  : `🔒 Solo lectura: debe resolverlo ${famEsc_(al.Apellidos_Nombres)} desde su cuenta`}
+              </span>
+              <div style="display:flex;gap:8px">
+                ${ent && ent.Foto_URL ? `<a href="${ent.Foto_URL}" target="_blank" class="btn btn-ghost" style="padding:6px 10px;font-size:12px">🖼️ Ver foto enviada ↗</a>` : ""}
+                <button class="btn btn-ghost" style="padding:6px 10px;font-size:12px" onclick="seleccionarMenu('mensajes')">✉️ Consultar al docente</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("") || `<div class="card"><div class="card-title">✨ Sin tareas registradas</div><p style="color:var(--muted)">El curso aún no tiene tareas o evaluaciones asignadas.</p></div>`;
+
+      c.innerHTML = bannerPadre + listaSoloLectura;
+      return;
+    }
+
+    // =========================================================================
+    // VISTA DE ESTUDIANTE: INTERACTIVA (PUEDE RESOLVER Y ENTREGAR)
+    // =========================================================================
     c.innerHTML = s.tareas.map(t => {
       const idTar = String(t.ID_Tarea).trim();
       const ent = s.entregas.find(e => String(e.ID_Tarea).trim() === idTar);
@@ -93,16 +173,19 @@ function renderVistaFamilia(sec) {
       const fechaVenc = famFormatearFecha_(t.Fecha_Vencimiento);
 
       if (ent) {
+        const pendRev = String(ent.Estado_Revision || "").toUpperCase() === "PENDIENTE_REVISION";
         return `
-          <div class="card" style="border-left:5px solid var(--green)">
+          <div class="card" style="border-left:5px solid ${pendRev ? 'var(--amber)' : 'var(--green)'}">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
               <div>
                 <span style="font-size:11px;font-weight:800;color:var(--blue);text-transform:uppercase;letter-spacing:.5px">${t.Materia}</span>
-                <div class="card-title" style="margin-top:2px">${t.Titulo}</div>
-                <div class="card-sub" style="margin:0">Entregado el ${famFormatearFecha_(ent.Fecha_Entrega)} · Modalidad: ${t.Tipo_Tarea === "INTERACTIVA" ? "Evaluación en línea" : "Trabajo de cuaderno"}</div>
+                <div class="card-title" style="margin-top:2px">${famEsc_(t.Titulo)}</div>
+                <div class="card-sub" style="margin:0">Entregado el ${famFormatearFecha_(ent.Fecha_Entrega)} · ${pendRev ? "Esperando calificación docente en respuesta breve" : "Calificado"}</div>
               </div>
               <div style="text-align:right">
-                <span class="pill pill-green" style="font-size:13px;padding:6px 12px">✅ ${ent.Puntaje_Obtenido} / ${t.Total_Puntos} pts</span>
+                <span class="pill ${pendRev ? 'pill-amber' : 'pill-green'}" style="font-size:13px;padding:6px 12px">
+                  ${pendRev ? '⏳ Parcial:' : '✅'} ${ent.Puntaje_Obtenido} / ${t.Total_Puntos} pts
+                </span>
               </div>
             </div>
             ${ent.Foto_URL ? `<div style="margin-top:10px"><a href="${ent.Foto_URL}" target="_blank" class="btn btn-ghost">🖼️ Ver evidencia adjunta en Drive ↗</a></div>` : ""}
@@ -115,7 +198,6 @@ function renderVistaFamilia(sec) {
         if (!FAM_EXAM.respuestas[idTar]) FAM_EXAM.respuestas[idTar] = {};
         const respTar = FAM_EXAM.respuestas[idTar];
 
-        // Inicializa ordenamiento con la mezcla guardada si aún no se tocó
         pregs.forEach(p => {
           if (String(p.tipo).toLowerCase() === "ordenamiento" && !Array.isArray(respTar[p.id])) {
             const items = p.items || [];
@@ -127,12 +209,11 @@ function renderVistaFamilia(sec) {
 
         return `
           <div class="card" style="border:1.5px solid #CBD5E1;box-shadow:0 4px 14px rgba(15,23,42,.05);padding:0;overflow:hidden;margin-bottom:18px">
-            <!-- Cabecera formal de examen académico -->
             <div style="background:#F8FAFC;border-bottom:2px solid var(--navy);padding:16px 20px">
               <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
                 <div>
                   <div style="font-size:11px;font-weight:800;color:var(--navy);text-transform:uppercase;letter-spacing:.8px">${APP.escuela.nombre}</div>
-                  <div style="font-size:18px;font-weight:800;color:#0F172A;margin-top:2px">${t.Materia} — ${t.Titulo}</div>
+                  <div style="font-size:18px;font-weight:800;color:#0F172A;margin-top:2px">${t.Materia} — ${famEsc_(t.Titulo)}</div>
                 </div>
                 <div style="text-align:right">
                   <span class="pill pill-blue" style="font-size:12px">Total: ${t.Total_Puntos} puntos · ${pregs.length} ítems</span>
@@ -140,7 +221,7 @@ function renderVistaFamilia(sec) {
                 </div>
               </div>
               <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #CBD5E1;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12.5px;color:#334155">
-                <span><b>Estudiante:</b> ${al.Apellidos_Nombres}</span>
+                <span><b>Estudiante:</b> ${famEsc_(al.Apellidos_Nombres)}</span>
                 <span><b>Curso:</b> ${al.Grado_Curso} "${al.Seccion}" · Turno ${al.Turno}</span>
               </div>
             </div>
@@ -153,15 +234,14 @@ function renderVistaFamilia(sec) {
             ` : ""}
 
             <div style="background:#EFF6FF;padding:8px 20px;margin-top:14px;font-size:12px;color:#1E3A8A;border-top:1px solid #DBEAFE;border-bottom:1px solid #DBEAFE">
-              📌 <b>Instrucciones:</b> Lea atentamente cada ítem y seleccione, ordene o complete su respuesta antes de pulsar <i>Finalizar y entregar evaluación</i>.
+              📌 <b>Instrucciones:</b> Lea atentamente cada ítem y seleccione, ordene o redacte su respuesta antes de pulsar <i>Finalizar y entregar evaluación</i>.
             </div>
 
-            <!-- Cuerpo de preguntas -->
-            <div style="padding:18px 20px" id="examBody_${idTar}">
+            <div style="padding:18px 20px">
               ${pregs.map((q, idx) => famRenderPreguntaCard_(idTar, q, idx)).join("")}
 
               <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-                <span style="font-size:12px;color:var(--muted)">Verifique todas sus respuestas antes de entregar.</span>
+                <span style="font-size:12px;color:var(--muted)">Verifique todas sus respuestas antes de enviar.</span>
                 <button class="btn btn-success" style="padding:11px 22px;font-size:14px" onclick="famEnviarInteractiva('${idTar}')">✅ Finalizar y entregar evaluación</button>
               </div>
             </div>
@@ -173,12 +253,12 @@ function renderVistaFamilia(sec) {
             <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">
               <div>
                 <span style="font-size:11px;font-weight:800;color:var(--blue);text-transform:uppercase">${t.Materia} · Trabajo de Cuaderno</span>
-                <div class="card-title" style="margin-top:2px">${t.Titulo}</div>
+                <div class="card-title" style="margin-top:2px">${famEsc_(t.Titulo)}</div>
               </div>
               <span class="pill pill-amber">Vence: ${fechaVenc} · ${t.Total_Puntos} pts</span>
             </div>
             <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:12px;font-size:13.5px;margin-bottom:12px;line-height:1.5">
-              <b>Consigna:</b> ${cfg.consigna || "Realice la actividad en su cuaderno y adjunte una fotografía clara."}
+              <b>Consigna:</b> ${famEsc_(cfg.consigna || "Realice la actividad en su cuaderno y adjunte una fotografía clara.")}
             </div>
             <label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px">📸 Seleccionar fotografía de la tarea realizada:</label>
             <input type="file" id="foto_${idTar}" accept="image/*" class="input" style="margin-bottom:10px">
@@ -193,13 +273,13 @@ function renderVistaFamilia(sec) {
     c.innerHTML = `
       <div class="card">
         <div class="card-title">📊 Calificaciones y procesos evaluados</div>
-        <div class="card-sub">Resultados registrados en el sistema institucional</div>
+        <div class="card-sub">Resultados registrados en el sistema institucional ${esPadre ? "(Solo lectura)" : ""}</div>
         <div class="table-wrap">
           <table>
             <tr><th>Materia</th><th>Actividad / Evaluación</th><th>Etapa</th><th>Logrado</th><th>Total</th></tr>
             ${s.calificaciones.map(n => {
               const ev = s.evaluaciones.find(e => String(e.ID_Eval).trim() === String(n.ID_Eval).trim()) || {};
-              return `<tr><td><b>${ev.Materia || "—"}</b></td><td>${ev.Titulo_Actividad || n.ID_Eval}</td><td>${ev.Etapa || "1"}</td><td><span class="pill pill-blue">${n.Puntos_Logrados} pts</span></td><td>${ev.Total_Puntos || "—"} pts</td></tr>`;
+              return `<tr><td><b>${ev.Materia || "—"}</b></td><td>${famEsc_(ev.Titulo_Actividad || n.ID_Eval)}</td><td>${ev.Etapa || "1"}</td><td><span class="pill pill-blue">${n.Puntos_Logrados} pts</span></td><td>${ev.Total_Puntos || "—"} pts</td></tr>`;
             }).join("") || "<tr><td colspan='5'>Aún no hay calificaciones registradas.</td></tr>"}
           </table>
         </div>
@@ -216,10 +296,10 @@ function renderVistaFamilia(sec) {
     };
     c.innerHTML = `
       <div class="card">
-        <div class="card-title">✅ Registro de asistencia</div>
+        <div class="card-title">✅ Registro de asistencia ${esPadre ? "(Solo lectura)" : ""}</div>
         ${s.asistencia.slice().reverse().map(a => {
           const info = mapEst[a.Estado] || { txt: a.Estado, cls: "pill-gray" };
-          return `<div class="list-item"><div style="flex:1"><b>${famFormatearFecha_(a.Fecha)}</b><br><small style="color:var(--muted)">${a.Observacion || "Asistencia regular"}</small></div><span class="pill ${info.cls}">${info.txt}</span></div>`;
+          return `<div class="list-item"><div style="flex:1"><b>${famFormatearFecha_(a.Fecha)}</b><br><small style="color:var(--muted)">${famEsc_(a.Observacion || "Asistencia regular")}</small></div><span class="pill ${info.cls}">${info.txt}</span></div>`;
         }).join("") || "<p style='color:var(--muted)'>Sin registros de asistencia cargados.</p>"}
       </div>
     `;
@@ -228,7 +308,7 @@ function renderVistaFamilia(sec) {
   if (sec === "uniforme") {
     c.innerHTML = `
       <div class="card">
-        <div class="card-title">👕 Registro diario de uniforme</div>
+        <div class="card-title">👕 Registro diario de uniforme ${esPadre ? "(Solo lectura)" : ""}</div>
         ${s.uniforme.slice().reverse().map(u => `<div class="list-item"><div style="flex:1"><b>${famFormatearFecha_(u.Fecha)}</b></div><span class="pill ${u.Estado_Uniforme === 'Completo' ? 'pill-green' : 'pill-amber'}">${u.Estado_Uniforme}</span></div>`).join("") || "<p style='color:var(--muted)'>Sin registros de uniforme.</p>"}
       </div>
     `;
@@ -237,7 +317,7 @@ function renderVistaFamilia(sec) {
   if (sec === "aporte") {
     c.innerHTML = `
       <div class="card">
-        <div class="card-title">🤝 Estado de aporte voluntario</div>
+        <div class="card-title">🤝 Estado de aporte voluntario (Solo lectura)</div>
         ${s.aporte.map(ap => `<div class="list-item"><div style="flex:1"><b>${ap.ID_Apo.split("_")[1] || "Etapa"}</b></div><span class="pill ${ap.Estado_Aporte === 'Total' ? 'pill-green' : 'pill-amber'}">${ap.Estado_Aporte}</span></div>`).join("") || "<p style='color:var(--muted)'>Sin registros de aporte.</p>"}
       </div>
     `;
@@ -247,7 +327,7 @@ function renderVistaFamilia(sec) {
     c.innerHTML = `
       <div class="card">
         <div class="card-title">📢 Avisos y circulares institucionales</div>
-        ${s.comunicados.slice().reverse().map(av => `<div class="list-item"><div><b>${av.Titulo}</b> <small style="color:var(--muted)">(${famFormatearFecha_(av.Fecha)})</small><p style="margin-top:4px;font-size:13.5px">${av.Mensaje}</p></div></div>`).join("") || "<p style='color:var(--muted)'>Sin avisos publicados.</p>"}
+        ${s.comunicados.slice().reverse().map(av => `<div class="list-item"><div><b>${famEsc_(av.Titulo)}</b> <small style="color:var(--muted)">(${famFormatearFecha_(av.Fecha)})</small><p style="margin-top:4px;font-size:13.5px">${famEsc_(av.Mensaje)}</p></div></div>`).join("") || "<p style='color:var(--muted)'>Sin avisos publicados.</p>"}
       </div>
     `;
   }
@@ -262,7 +342,7 @@ function renderVistaFamilia(sec) {
         <input id="famMsgTxt" class="input" placeholder="Escriba su consulta o justificativo..." style="margin-bottom:8px">
         <button class="btn btn-primary" onclick="famEnviarMensaje()">📤 Enviar mensaje</button>
         <div style="margin-top:14px">
-          ${s.mensajes.slice().reverse().map(m => `<div class="list-item"><div><b>${m.Remitente_Nombre}</b> <small>(${m.Fecha_Hora})</small><br>${m.Texto}</div></div>`).join("") || "<small>Sin mensajes previos.</small>"}
+          ${s.mensajes.slice().reverse().map(m => `<div class="list-item"><div><b>${famEsc_(m.Remitente_Nombre)}</b> <small>(${m.Fecha_Hora})</small><br>${famEsc_(m.Texto)}</div></div>`).join("") || "<small>Sin mensajes previos.</small>"}
         </div>
       </div>
     `;
@@ -272,15 +352,11 @@ function renderVistaFamilia(sec) {
     c.innerHTML = `
       <div class="card">
         <div class="card-title">📚 Cuadernillos del MEC y materiales de apoyo</div>
-        ${s.recursos.map(r => `<div class="list-item"><div style="flex:1"><b>${r.Titulo}</b><br><small>${r.Materia}</small></div><a href="${r.URL_Enlace}" target="_blank" class="btn btn-ghost">Abrir ↗</a></div>`).join("") || "<p style='color:var(--muted)'>No hay cuadernillos cargados aún.</p>"}
+        ${s.recursos.map(r => `<div class="list-item"><div style="flex:1"><b>${famEsc_(r.Titulo)}</b><br><small>${r.Materia}</small></div><a href="${r.URL_Enlace}" target="_blank" class="btn btn-ghost">Abrir ↗</a></div>`).join("") || "<p style='color:var(--muted)'>No hay cuadernillos cargados aún.</p>"}
       </div>
     `;
   }
 }
-
-/* ============================================================================
- * RENDERIZADOR DE ÍTEMS INTERACTIVOS (MODELO ESC. 1281)
- * ========================================================================== */
 
 function famRenderPreguntaCard_(idTar, p, idx) {
   const tipo = String(p.tipo || "unica").toLowerCase();
@@ -290,15 +366,15 @@ function famRenderPreguntaCard_(idTar, p, idx) {
   const respActual = (FAM_EXAM.respuestas[idTar] || {})[p.id];
 
   const metaTipo = {
-    unica:        "🔘 Selección única",
-    multiple:     "☑️ Selección múltiple",
-    doble:        "⚖️ Alternativa doble",
-    vf:           "⚖️ Alternativa doble",
-    pareamiento:  "🔗 Correspondencia",
+    unica:           "🔘 Selección única",
+    multiple:        "☑️ Selección múltiple",
+    doble:           "⚖️ Alternativa doble",
+    vf:              "⚖️ Alternativa doble",
+    pareamiento:     "🔗 Correspondencia",
     correspondencia: "🔗 Correspondencia",
-    ordenamiento: "🔢 Jerarquización",
-    jerarquizacion: "🔢 Jerarquización",
-    breve:        "✍️ Respuesta breve"
+    ordenamiento:    "🔢 Jerarquización",
+    jerarquizacion:  "🔢 Jerarquización",
+    breve:           "✍️ Respuesta breve (revisa el docente)"
   }[tipo] || "📝 Ítem";
 
   let cuerpo = "";
@@ -371,7 +447,7 @@ function famRenderPreguntaCard_(idTar, p, idx) {
       `).join("");
   } else {
     cuerpo = `
-      <input class="input" value="${famEsc_(respActual || "")}" oninput="FAM_EXAM.respuestas['${idTar}'][${p.id}]=this.value" placeholder="Escriba aquí su respuesta..." style="background:#fff">
+      <textarea class="textarea" rows="3" oninput="FAM_EXAM.respuestas['${idTar}'][${p.id}]=this.value" placeholder="Redacte aquí su respuesta..." style="background:#fff;min-height:74px">${famEsc_(respActual || "")}</textarea>
     `;
   }
 
@@ -388,11 +464,13 @@ function famRenderPreguntaCard_(idTar, p, idx) {
 }
 
 function famSetResp(idTar, pid, val) {
+  if (APP.sesion.rolIngreso === "ENCARGADO") return;
   FAM_EXAM.respuestas[idTar][pid] = val;
   renderVistaFamilia("tareas");
 }
 
 function famToggleMulti(idTar, pid, oi) {
+  if (APP.sesion.rolIngreso === "ENCARGADO") return;
   const arr = Array.isArray(FAM_EXAM.respuestas[idTar][pid]) ? FAM_EXAM.respuestas[idTar][pid].slice() : [];
   const k = arr.indexOf(oi);
   if (k >= 0) arr.splice(k, 1); else arr.push(oi);
@@ -401,12 +479,14 @@ function famToggleMulti(idTar, pid, oi) {
 }
 
 function famSetPar(idTar, pid, pi, val) {
+  if (APP.sesion.rolIngreso === "ENCARGADO") return;
   const arr = Array.isArray(FAM_EXAM.respuestas[idTar][pid]) ? FAM_EXAM.respuestas[idTar][pid].slice() : [];
   arr[pi] = val;
   FAM_EXAM.respuestas[idTar][pid] = arr;
 }
 
 function famMoverOrden(idTar, pid, pos, dir) {
+  if (APP.sesion.rolIngreso === "ENCARGADO") return;
   const arr = (FAM_EXAM.respuestas[idTar][pid] || []).slice();
   const dest = pos + dir;
   if (dest < 0 || dest >= arr.length) return;
@@ -418,10 +498,14 @@ function famMoverOrden(idTar, pid, pos, dir) {
 }
 
 async function famEnviarInteractiva(idTarea) {
+  if (APP.sesion.rolIngreso === "ENCARGADO") {
+    return toast("🔒 Solo lectura: las evaluaciones las envía únicamente el estudiante.");
+  }
   const tarea = APP.sesion.tareas.find(t => String(t.ID_Tarea).trim() === String(idTarea).trim());
   const cfg = JSON.parse(tarea.Consigna_Preguntas_JSON || "{}");
   const respTar = FAM_EXAM.respuestas[idTarea] || {};
   let puntaje = 0;
+  let tieneBreve = false;
 
   for (const p of (cfg.preguntas || [])) {
     const tipo = String(p.tipo || "unica").toLowerCase();
@@ -457,27 +541,31 @@ async function famEnviarInteractiva(idTarea) {
         puntaje += Math.round(pts * (bien / items.length) * 10) / 10;
       }
     } else {
-      const escrito = famNormTexto_(resp);
-      const aceptadas = (p.aceptadas || (p.correcta ? [p.correcta] : [])).map(famNormTexto_).filter(Boolean);
-      if (escrito && aceptadas.includes(escrito)) puntaje += pts;
+      tieneBreve = true;
     }
   }
 
   puntaje = Math.round(puntaje * 10) / 10;
-  toast("⏳ Enviando evaluación y registrando puntaje...");
+  toast("⏳ Enviando evaluación...");
   await apiPostEscuela({
     action: "entregarTarea",
     id_tarea: idTarea,
     ci_alumno: APP.sesion.alumno.CI_Alumno,
     respuestas: respTar,
     puntaje_obtenido: puntaje,
-    estado_revision: "AUTOCORREGIDO"
+    estado_revision: tieneBreve ? "PENDIENTE_REVISION" : "AUTOCORREGIDO"
   });
-  toast(`✅ Evaluación entregada · Puntaje obtenido: ${puntaje} / ${tarea.Total_Puntos} pts`);
+
+  toast(tieneBreve
+    ? `✅ Enviada (${puntaje} pts automáticos · Respuesta breve pendiente de revisión docente)`
+    : `✅ Evaluación entregada · Puntaje: ${puntaje} / ${tarea.Total_Puntos} pts`);
   recargarDatosApp();
 }
 
 function famSubirFotoCuaderno(idTarea, totalPts) {
+  if (APP.sesion.rolIngreso === "ENCARGADO") {
+    return toast("🔒 Solo lectura: la evidencia debe subirla el estudiante desde su cuenta.");
+  }
   const input = document.getElementById(`foto_${idTarea}`);
   if (!input.files || !input.files[0]) return toast("Seleccione una foto de su cuaderno primero.");
   const reader = new FileReader();
@@ -488,10 +576,10 @@ function famSubirFotoCuaderno(idTarea, totalPts) {
       id_tarea: idTarea,
       ci_alumno: APP.sesion.alumno.CI_Alumno,
       foto_url: e.target.result,
-      puntaje_obtenido: totalPts,
-      estado_revision: "ENTREGADO"
+      puntaje_obtenido: 0,
+      estado_revision: "PENDIENTE_REVISION"
     });
-    toast("✅ Tarea enviada correctamente");
+    toast("✅ Tarea enviada · Pendiente de revisión docente");
     recargarDatosApp();
   };
   reader.readAsDataURL(input.files[0]);
