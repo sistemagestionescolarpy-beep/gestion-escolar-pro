@@ -1,8 +1,8 @@
 /**
  * PORTAL ESTUDIANTES Y FAMILIAS (mod_familia.js / mod_estudiante.js) - ARCHIVO COMPLETO
- * - Estudiante: resuelve evaluaciones interactivas (6 tipos) y sube fotos de cuaderno.
- * - Padre / Encargado: modo SOLO LECTURA en tareas, notas, asistencia, uniforme y aporte;
- *   únicamente puede enviar mensajes o justificativos al docente.
+ * - Vinculación directa con la Planilla Oficial del MEC en "Mis notas / Calificaciones"
+ * - Estudiante: resuelve evaluaciones interactivas (6 tipos) y sube fotos de cuaderno
+ * - Padre / Encargado: modo SOLO LECTURA en tareas, notas, asistencia, uniforme y aporte
  */
 
 window.FAM_EXAM = {
@@ -14,7 +14,7 @@ function iniciarModuloFamilia(data) {
   const items = [
     { id: "inicio", ic: "🏠", label: "Inicio", sub: esPadre ? "Solo lectura · Encargado" : "Mi progreso" },
     { id: "tareas", ic: "✨", label: esPadre ? "Tareas del hijo/a" : "Mis tareas", sub: esPadre ? "Solo lectura" : "Evaluaciones y entregas" },
-    { id: "notas", ic: "📊", label: esPadre ? "Calificaciones" : "Mis notas", sub: esPadre ? "Solo lectura" : "Boletín de proceso" },
+    { id: "notas", ic: "📊", label: esPadre ? "Calificaciones" : "Mis notas", sub: "Planilla Oficial MEC" },
     { id: "asistencia", ic: "✅", label: esPadre ? "Asistencia" : "Mi asistencia", sub: esPadre ? "Solo lectura" : "Registro mensual" },
     { id: "uniforme", ic: "👕", label: "Uniforme", sub: esPadre ? "Solo lectura" : "Control diario" },
     ...(esPadre ? [{ id: "aporte", ic: "🤝", label: "Aporte voluntario", sub: "Solo lectura" }] : []),
@@ -63,6 +63,8 @@ function renderVistaFamilia(sec) {
   if (sec === "inicio") {
     const pendientes = s.tareas.filter(t => !s.entregas.some(e => String(e.ID_Tarea).trim() === String(t.ID_Tarea).trim()));
     const presentes = s.asistencia.filter(a => a.Estado === "P").length;
+    const cantMatOficial = (s.notasOficialesMEC && s.notasOficialesMEC.materias) ? s.notasOficialesMEC.materias.length : 0;
+
     c.innerHTML = `
       <div class="card" style="background:linear-gradient(135deg,${esPadre ? '#166534,#059669' : 'var(--navy),var(--blue)'});color:#fff">
         <div style="font-size:18px;font-weight:800">${esPadre ? "Portal de Padres y Encargados" : "¡Hola, " + famEsc_(al.Apellidos_Nombres) + "!"}</div>
@@ -74,21 +76,21 @@ function renderVistaFamilia(sec) {
 
       ${esPadre ? `
         <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-left:4px solid #059669;padding:10px 14px;border-radius:10px;font-size:12.5px;color:#14532D;margin-bottom:14px">
-          👪 <b>Cuenta de Familia (Solo lectura):</b> Usted puede supervisar tareas, evaluaciones, asistencia, uniforme y calificaciones de su hijo/a. Las evaluaciones las responde únicamente el estudiante desde su acceso.
+          👪 <b>Cuenta de Familia (Solo lectura):</b> Usted puede supervisar tareas, evaluaciones, asistencia, uniforme y calificaciones oficiales de su hijo/a. Las evaluaciones las responde únicamente el estudiante desde su acceso.
         </div>
       ` : ""}
 
       <div class="kpis">
         <div class="kpi amber"><span>Evaluaciones / Tareas</span><b>${pendientes.length}</b><small>Pendientes de entrega</small></div>
         <div class="kpi green"><span>Asistencias</span><b>${presentes}</b><small>Días presentes</small></div>
-        <div class="kpi blue"><span>Calificaciones</span><b>${s.calificaciones.length}</b><small>Actividades evaluadas</small></div>
+        <div class="kpi blue"><span>Materias MEC</span><b>${cantMatOficial}</b><small>Planilla Oficial vinculada</small></div>
       </div>
 
       <div class="card">
         <div class="card-title">⚡ Accesos rápidos</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary" onclick="seleccionarMenu('tareas')">✨ ${esPadre ? "Supervisar tareas (" + pendientes.length + " pend.)" : "Ver evaluaciones (" + pendientes.length + ")"}</button>
-          <button class="btn btn-ghost" onclick="seleccionarMenu('notas')">📊 Ver calificaciones</button>
+          <button class="btn btn-success" onclick="seleccionarMenu('notas')">📊 Boletín Planilla Oficial MEC</button>
           ${esPadre ? `<button class="btn btn-ghost" onclick="seleccionarMenu('mensajes')">✉️ Escribir al docente</button>` : ""}
         </div>
       </div>
@@ -96,9 +98,6 @@ function renderVistaFamilia(sec) {
   }
 
   if (sec === "tareas") {
-    // =========================================================================
-    // VISTA DE PADRES / ENCARGADOS: ESTRICTAMENTE SOLO LECTURA
-    // =========================================================================
     if (esPadre) {
       const bannerPadre = `
         <div class="card" style="background:#EFF6FF;border:1px solid #BFDBFE;padding:12px 16px">
@@ -162,9 +161,6 @@ function renderVistaFamilia(sec) {
       return;
     }
 
-    // =========================================================================
-    // VISTA DE ESTUDIANTE: INTERACTIVA (PUEDE RESOLVER Y ENTREGAR)
-    // =========================================================================
     c.innerHTML = s.tareas.map(t => {
       const idTar = String(t.ID_Tarea).trim();
       const ent = s.entregas.find(e => String(e.ID_Tarea).trim() === idTar);
@@ -270,21 +266,65 @@ function renderVistaFamilia(sec) {
   }
 
   if (sec === "notas") {
-    c.innerHTML = `
+    const mec = s.notasOficialesMEC || { vinculado: false, materias: [] };
+    const bloqueOficialMEC = mec.vinculado ? `
+      <div class="card" style="border-top:4px solid var(--navy)">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <div>
+            <div class="card-title">🏛️ Planilla Oficial del MEC — Boletín de Proceso</div>
+            <div class="card-sub" style="margin:0">Sincronizado directamente desde: <b>${famEsc_(mec.nombrePlanilla || "Planilla Oficial de Grado")}</b></div>
+          </div>
+          <span class="pill pill-green">✅ Vinculada</span>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <tr>
+              <th>Asignatura / Área</th>
+              <th>Detalle de Puntajes (ACT / PROY)</th>
+              <th>Total</th>
+              <th>Calif.</th>
+            </tr>
+            ${mec.materias.map(m => {
+              const badges = (m.detalles || []).filter(d => d.logrado !== "—" || d.maximo !== "—").map(d =>
+                `<span class="pill pill-gray" style="margin:2px;display:inline-block">${famEsc_(d.casilla)}: <b>${famEsc_(d.logrado)}</b>/${famEsc_(d.maximo)}</span>`
+              ).join("");
+              return `
+                <tr>
+                  <td><b>${famEsc_(m.materia)}</b></td>
+                  <td>${badges || "<small style='color:var(--muted)'>Sin puntajes volcados aún</small>"}</td>
+                  <td><span class="pill pill-blue">${famEsc_(m.totalAcumulado)} pts</span></td>
+                  <td><span class="pill ${Number(m.notaFinal) >= 2 ? 'pill-green' : 'pill-amber'}" style="font-size:13px">${famEsc_(m.notaFinal)}</span></td>
+                </tr>
+              `;
+            }).join("") || "<tr><td colspan='4'>No se encontraron hojas de asignaturas en la planilla oficial.</td></tr>"}
+          </table>
+        </div>
+      </div>
+    ` : `
+      <div class="card" style="background:#FFFBEB;border-color:#FDE68A">
+        <div class="card-title" style="color:#92400E">🏛️ Planilla Oficial del MEC</div>
+        <p style="font-size:13px;color:#78350F;margin:0">Dirección aún no ha vinculado la planilla oficial de Google Sheets para este curso.</p>
+      </div>
+    `;
+
+    const bloqueApp = `
       <div class="card">
-        <div class="card-title">📊 Calificaciones y procesos evaluados</div>
-        <div class="card-sub">Resultados registrados en el sistema institucional ${esPadre ? "(Solo lectura)" : ""}</div>
+        <div class="card-title">📱 Actividades y Evaluaciones en la App</div>
+        <div class="card-sub">Registros internos cargados en la plataforma ${esPadre ? "(Solo lectura)" : ""}</div>
         <div class="table-wrap">
           <table>
             <tr><th>Materia</th><th>Actividad / Evaluación</th><th>Etapa</th><th>Logrado</th><th>Total</th></tr>
             ${s.calificaciones.map(n => {
               const ev = s.evaluaciones.find(e => String(e.ID_Eval).trim() === String(n.ID_Eval).trim()) || {};
               return `<tr><td><b>${ev.Materia || "—"}</b></td><td>${famEsc_(ev.Titulo_Actividad || n.ID_Eval)}</td><td>${ev.Etapa || "1"}</td><td><span class="pill pill-blue">${n.Puntos_Logrados} pts</span></td><td>${ev.Total_Puntos || "—"} pts</td></tr>`;
-            }).join("") || "<tr><td colspan='5'>Aún no hay calificaciones registradas.</td></tr>"}
+            }).join("") || "<tr><td colspan='5'>Aún no hay evaluaciones internas registradas.</td></tr>"}
           </table>
         </div>
       </div>
     `;
+
+    c.innerHTML = bloqueOficialMEC + bloqueApp;
   }
 
   if (sec === "asistencia") {
