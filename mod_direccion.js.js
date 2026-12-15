@@ -1,0 +1,311 @@
+/**
+ * PORTAL DIRECCIÓN (ADMIN) - 10 MÓDULOS COMPLETOS
+ */
+
+function iniciarModuloDireccion(data) {
+  const items = [
+    { id: "panel", ic: "📊", label: "Panel general", sub: "Vista integral" },
+    { id: "comDoc", ic: "📢", label: "Comunicados docentes", sub: "Con acuse de lectura" },
+    { id: "comFam", ic: "👨‍👩‍👧", label: "Avisos a familias", sub: "Comunicados generales" },
+    { id: "alumnos", ic: "👥", label: "Alumnos", sub: "Cargar / exportar" },
+    { id: "movimientos", ic: "🎓", label: "Movimientos", sub: "Altas y bajas" },
+    { id: "docentes", ic: "👩‍🏫", label: "Docentes", sub: "Quién dicta qué" },
+    { id: "cursos", ic: "📚", label: "Cursos y planillas", sub: "Conexión Sheets" },
+    { id: "contenido", ic: "🗂️", label: "Contenido publicado", sub: "Archivar / recuperar" },
+    { id: "reportes", ic: "📈", label: "Reportes MEC", sub: "Exportar Excel" },
+    { id: "diagnostico", ic: "🩺", label: "Autodiagnóstico", sub: "Probar sistema" }
+  ];
+  construirNavegacion(items, renderVistaDireccion);
+  renderVistaDireccion("panel");
+}
+
+function renderVistaDireccion(sec) {
+  const c = document.getElementById("appContent");
+  const admin = APP.sesion.adminData || { docentes: [], alumnos: [], movimientos: [], todasMaterias: [], todosComunicados: [], todasTareas: [] };
+  const activos = admin.alumnos.filter(a => String(a.Estado).toUpperCase() === "ACTIVO");
+  const cursosUnicos = [...new Set(admin.todasMaterias.map(m => `${m.Grado_Curso} "${m.Seccion}" (${m.Turno})`))];
+
+  if (sec === "panel") {
+    c.innerHTML = `
+      <div class="kpis">
+        <div class="kpi blue"><span>Estudiantes Activos</span><b>${activos.length}</b><small>Padrón vigente</small></div>
+        <div class="kpi green"><span>Docentes</span><b>${admin.docentes.length}</b><small>Plantel activo</small></div>
+        <div class="kpi amber"><span>Cursos / Secciones</span><b>${cursosUnicos.length}</b><small>${APP.escuela.turnos.join(" / ")}</small></div>
+        <div class="kpi navy"><span>Cátedras / Áreas</span><b>${admin.todasMaterias.length}</b><small>Asignadas</small></div>
+      </div>
+      <div class="card">
+        <div class="card-title">📊 Vista integral de cursos, turnos y secciones</div>
+        <div class="card-sub">Distribución de matrícula activa por sección</div>
+        ${cursosUnicos.map(cur => {
+          const cant = activos.filter(a => `${a.Grado_Curso} "${a.Seccion}" (${a.Turno})` === cur).length;
+          return `<div class="list-item"><div class="avatar">🏫</div><div style="flex:1"><b>${cur}</b></div><span class="pill pill-green">${cant} alumnos</span></div>`;
+        }).join("") || "<p style='color:var(--muted)'>Sin cursos configurados aún.</p>"}
+      </div>
+    `;
+  }
+
+  if (sec === "comDoc") {
+    const circulares = admin.todosComunicados.filter(x => x.Destinatario_Rol === "DOCENTES" || x.Destinatario_Rol === "TODOS");
+    c.innerHTML = `
+      <div class="card">
+        <div class="card-title">📢 Comunicados internos a docentes</div>
+        <div class="card-sub">Incluye acuse de lectura automático con fecha y hora</div>
+        <input id="dirTitDoc" class="input" placeholder="Título de la circular" style="margin-bottom:8px">
+        <textarea id="dirMsgDoc" class="textarea" placeholder="Escriba el contenido de la circular interna..." style="margin-bottom:10px"></textarea>
+        <button class="btn btn-primary" onclick="dirEnviarAviso('DOCENTES')">📤 Publicar circular interna</button>
+      </div>
+      <div class="card">
+        <div class="card-title">👁️ Historial y acuses de lectura</div>
+        ${circulares.slice().reverse().map(x => {
+          let leidos = [];
+          try { leidos = JSON.parse(x.Leido_Por_JSON || "[]"); } catch (e) {}
+          return `<div class="list-item">
+            <div style="flex:1">
+              <b>${x.Titulo}</b> <span class="pill ${x.Estado === 'ACTIVO' ? 'pill-green' : 'pill-amber'}">${x.Estado}</span><br/>
+              <small style="color:var(--muted)">${x.Fecha} · Leído por ${leidos.length} docente(s): ${leidos.map(l => l.nombre).join(", ") || "Ninguno aún"}</small>
+            </div>
+          </div>`;
+        }).join("") || "<small>Sin circulares publicadas.</small>"}
+      </div>
+    `;
+  }
+
+  if (sec === "comFam") {
+    const gradosSet = [...new Set(admin.todasMaterias.map(m => m.Grado_Curso))];
+    c.innerHTML = `
+      <div class="card">
+        <div class="card-title">👨‍👩‍👧 Avisos generales a familias</div>
+        <div class="card-sub">Visible en el portal de Estudiantes y Padres/Encargados</div>
+        <div class="grid2" style="margin-bottom:8px">
+          <select id="dirGradoFam" class="select"><option value="TODOS">Todos los Grados/Cursos</option>${gradosSet.map(g => `<option value="${g}">${g}</option>`).join("")}</select>
+          <select id="dirTurnoFam" class="select"><option value="TODOS">Todos los Turnos</option>${APP.escuela.turnos.map(t => `<option value="${t}">${t}</option>`).join("")}</select>
+        </div>
+        <input id="dirTitFam" class="input" placeholder="Título del comunicado" style="margin-bottom:8px">
+        <textarea id="dirMsgFam" class="textarea" placeholder="Mensaje para padres y estudiantes..." style="margin-bottom:10px"></textarea>
+        <button class="btn btn-primary" onclick="dirEnviarAviso('FAMILIAS')">📤 Publicar aviso a familias</button>
+      </div>
+    `;
+  }
+
+  if (sec === "alumnos") {
+    c.innerHTML = `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <div><div class="card-title">👥 Padrón general de estudiantes</div><div class="card-sub" style="margin:0">${admin.alumnos.length} registros totales</div></div>
+          <button class="btn btn-success" onclick="dirExportarAlumnos()">📥 Exportar Excel</button>
+        </div>
+        <input id="dirBuscarAl" class="input" placeholder="🔍 Buscar por apellido, nombre o cédula..." onkeyup="dirFiltrarTablaAl()" style="margin-bottom:10px">
+        <div id="dirTablaAlWrap" class="table-wrap"></div>
+      </div>
+    `;
+    dirFiltrarTablaAl();
+  }
+
+  if (sec === "movimientos") {
+    c.innerHTML = `
+      <div class="card">
+        <div class="card-title">🎓 Movimientos (Altas, Traslados y Bajas)</div>
+        <div class="grid2" style="margin-bottom:8px">
+          <select id="movTipo" class="select">
+            <option value="ALTA_INGRESO">Alta / Nuevo Ingreso</option>
+            <option value="TRASLADO">Traslado a otra institución</option>
+            <option value="BAJA_RETIRO">Baja / Retiro</option>
+          </select>
+          <input id="movCi" type="number" class="input" placeholder="CI del Estudiante (sin puntos)">
+        </div>
+        <input id="movNombre" class="input" placeholder="Apellidos y Nombres (Ej: Pérez Gómez, Ana)" style="margin-bottom:8px">
+        <div class="grid2" style="margin-bottom:8px">
+          <input id="movGrado" class="input" placeholder="Grado / Curso (Ej: 9.º Grado)">
+          <input id="movSeccion" class="input" value="A" placeholder="Sección">
+          <input id="movTurno" class="input" value="Mañana" placeholder="Turno">
+          <input id="movPinAl" class="input" value="1234" placeholder="PIN Alumno (4 dígitos)">
+          <input id="movNomEnc" class="input" placeholder="Nombre del Encargado">
+          <input id="movCiEnc" type="number" class="input" placeholder="CI del Encargado">
+          <input id="movWsp" class="input" placeholder="WhatsApp Encargado (595981...)">
+          <input id="movObs" class="input" placeholder="Observación / Motivo">
+        </div>
+        <button class="btn btn-primary" onclick="dirGuardarMovimiento()">💾 Registrar movimiento en padrón</button>
+      </div>
+      <div class="card">
+        <div class="card-title">📋 Historial de movimientos</div>
+        ${admin.movimientos.slice().reverse().map(m => `
+          <div class="list-item"><div style="flex:1"><b>${m.Apellidos_Nombres}</b> (CI: ${m.CI_Alumno})<br/><small style="color:var(--muted)">${m.Fecha} · ${m.Grado_Curso} · ${m.Observacion}</small></div><span class="pill pill-blue">${m.Tipo_Movimiento}</span></div>
+        `).join("") || "<small>Sin movimientos registrados.</small>"}
+      </div>
+    `;
+  }
+
+  if (sec === "docentes") {
+    c.innerHTML = `
+      <div class="card">
+        <div class="card-title">👩‍🏫 Docentes (Quién dicta qué)</div>
+        <div class="grid2" style="margin-bottom:8px">
+          <select id="asigDocente" class="select">${admin.docentes.map(d => `<option value="${d.CI}">${d.Nombre_Completo} (CI: ${d.CI})</option>`).join("")}</select>
+          <select id="asigNivel" class="select"><option value="INICIAL">Nivel Inicial</option><option value="EEB" selected>Escolar Básica</option><option value="MEDIA">Nivel Medio</option></select>
+          <input id="asigGrado" class="input" placeholder="Grado / Curso (Ej: 9.º Grado)">
+          <input id="asigSeccion" class="input" value="A" placeholder="Sección">
+          <input id="asigTurno" class="input" value="Mañana" placeholder="Turno">
+          <input id="asigMateria" class="input" placeholder="Materia / Área">
+        </div>
+        <button class="btn btn-primary" onclick="dirGuardarAsignacion()">➕ Asignar materia al docente</button>
+      </div>
+      <div class="card">
+        <div class="card-title">📚 Asignaciones vigentes</div>
+        ${admin.todasMaterias.map(m => `
+          <div class="list-item"><div style="flex:1"><b>${m.Grado_Curso} "${m.Seccion}" (${m.Turno})</b> — ${m.Materia}</div><span class="pill pill-gray">CI Doc: ${m.CI_Docente}</span></div>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  if (sec === "cursos") {
+    c.innerHTML = `
+      <div class="card">
+        <div class="card-title">📚 Cursos activos y planillas conectadas (5 Bases Drive)</div>
+        <p style="font-size:13px;color:var(--muted);line-height:1.6">
+          • Institución: <b>${APP.escuela.nombre}</b> (${APP.escuela.id})<br/>
+          • Rango de grados: <b>${APP.escuela.rangoGrados}</b> | Turnos: <b>${APP.escuela.turnos.join(", ")}</b><br/>
+          • Estructura Drive: <b>PLANILLA SEGUIMIENTO</b>, <b>ASISTENCIA</b>, <b>UNIFORME</b>, <b>APORTE VOLUNTARIO</b> y <b>CUADERNILLOS DRIVE</b>.
+        </p>
+      </div>
+    `;
+  }
+
+  if (sec === "contenido") {
+    const itemsCont = [
+      ...admin.todosComunicados.map(x => ({ hoja: "COMUNICADOS", id: x.ID_Aviso, titulo: "Aviso: " + x.Titulo, estado: x.Estado })),
+      ...admin.todasTareas.map(t => ({ hoja: "TAREAS", id: t.ID_Tarea, titulo: "Tarea: " + t.Titulo + " (" + t.Grado_Curso + ")", estado: t.Estado }))
+    ];
+    c.innerHTML = `
+      <div class="card">
+        <div class="card-title">🗂️ Control de contenido publicado</div>
+        <div class="card-sub">Archivar o recuperar tareas y comunicados sin perder historial</div>
+        ${itemsCont.map(it => {
+          const prox = it.estado === "ACTIVO" ? "ARCHIVADO" : "ACTIVO";
+          return `<div class="list-item"><div style="flex:1"><b>${it.titulo}</b> <span class="pill ${it.estado === 'ACTIVO' ? 'pill-green' : 'pill-amber'}">${it.estado}</span></div><button class="btn btn-ghost" onclick="dirCambiarEstado('${it.hoja}','${it.id}','${prox}')">${it.estado === 'ACTIVO' ? 'Archivar' : 'Recuperar'}</button></div>`;
+        }).join("") || "<small>Sin publicaciones aún.</small>"}
+      </div>
+    `;
+  }
+
+  if (sec === "reportes") {
+    c.innerHTML = `
+      <div class="card">
+        <div class="card-title">📈 Reportes oficiales (Formato Excel MEC)</div>
+        <div class="card-sub">Descarga directa en formato compatible con planillas administrativas y RUE</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-primary" onclick="dirExportarAlumnos()">📥 Nómina General de Alumnos (CSV/Excel)</button>
+          <button class="btn btn-ghost" onclick="dirExportarDocentes()">📥 Plantel Docente y Cátedras (CSV/Excel)</button>
+        </div>
+      </div>
+    `;
+  }
+
+  if (sec === "diagnostico") {
+    c.innerHTML = `
+      <div class="card">
+        <div class="card-title">🩺 Autodiagnóstico del sistema</div>
+        <div class="card-sub">Verifica conectividad con el servidor maestro y las 5 bases en Drive</div>
+        <button class="btn btn-primary" onclick="dirEjecutarDiag()">▶️ Ejecutar prueba de conexión</button>
+        <div id="dirDiagBox" style="margin-top:12px"></div>
+      </div>
+    `;
+  }
+}
+
+function dirFiltrarTablaAl() {
+  const q = (document.getElementById("dirBuscarAl")?.value || "").toLowerCase();
+  const lista = (APP.sesion.adminData.alumnos || []).filter(a =>
+    String(a.Apellidos_Nombres).toLowerCase().includes(q) || String(a.CI_Alumno).includes(q)
+  );
+  document.getElementById("dirTablaAlWrap").innerHTML = `
+    <table>
+      <tr><th>CI</th><th>Estudiante</th><th>Curso</th><th>Turno</th><th>Encargado</th><th>Estado</th></tr>
+      ${lista.map(a => `<tr><td>${a.CI_Alumno}</td><td><b>${a.Apellidos_Nombres}</b></td><td>${a.Grado_Curso} "${a.Seccion}"</td><td>${a.Turno}</td><td>${a.Nombre_Encargado || ""}</td><td><span class="pill ${a.Estado === 'ACTIVO' ? 'pill-green' : 'pill-red'}">${a.Estado}</span></td></tr>`).join("")}
+    </table>
+  `;
+}
+
+async function dirEnviarAviso(rolDestino) {
+  const titulo = document.getElementById(rolDestino === "DOCENTES" ? "dirTitDoc" : "dirTitFam").value.trim();
+  const mensaje = document.getElementById(rolDestino === "DOCENTES" ? "dirMsgDoc" : "dirMsgFam").value.trim();
+  if (!titulo || !mensaje) return toast("Complete título y mensaje.");
+  const grado = rolDestino === "FAMILIAS" ? document.getElementById("dirGradoFam").value : "TODOS";
+  const turno = rolDestino === "FAMILIAS" ? document.getElementById("dirTurnoFam").value : "TODOS";
+
+  await apiPostEscuela({
+    action: "publicarComunicado", destinatario_rol: rolDestino, grado, turno, titulo, mensaje,
+    autor: "Dirección — " + APP.sesion.usuario.nombre
+  });
+  toast("✅ Publicado correctamente");
+  recargarDatosApp();
+}
+
+async function dirGuardarMovimiento() {
+  const tipo = document.getElementById("movTipo").value;
+  const ci = document.getElementById("movCi").value.trim();
+  const nombre = document.getElementById("movNombre").value.trim();
+  if (!ci || !nombre) return toast("Complete CI y Apellidos/Nombres.");
+  const estado = (tipo === "ALTA_INGRESO") ? "ACTIVO" : (tipo === "TRASLADO" ? "TRASLADADO" : "RETIRADO");
+
+  await apiPostEscuela({
+    action: "adminGuardarAlumno", ci_alumno: ci, apellidos_nombres: nombre,
+    grado: document.getElementById("movGrado").value.trim(),
+    seccion: document.getElementById("movSeccion").value.trim(),
+    turno: document.getElementById("movTurno").value.trim(),
+    pin_alumno: document.getElementById("movPinAl").value.trim() || "1234",
+    nombre_encargado: document.getElementById("movNomEnc").value.trim(),
+    ci_encargado: document.getElementById("movCiEnc").value.trim(),
+    whatsapp: document.getElementById("movWsp").value.trim(),
+    estado, registrar_movimiento: true, tipo_movimiento: tipo,
+    observacion: document.getElementById("movObs").value.trim()
+  });
+  toast("✅ Movimiento guardado en padrón");
+  recargarDatosApp();
+}
+
+async function dirGuardarAsignacion() {
+  const materia = document.getElementById("asigMateria").value.trim();
+  const grado = document.getElementById("asigGrado").value.trim();
+  if (!materia || !grado) return toast("Complete Grado y Materia.");
+  await apiPostEscuela({
+    action: "adminGuardarAsignacion", nivel: document.getElementById("asigNivel").value,
+    grado, seccion: document.getElementById("asigSeccion").value.trim(),
+    turno: document.getElementById("asigTurno").value.trim(), materia,
+    ci_docente: document.getElementById("asigDocente").value
+  });
+  toast("✅ Materia asignada");
+  recargarDatosApp();
+}
+
+async function dirCambiarEstado(hoja, id, nuevoEstado) {
+  await apiPostEscuela({ action: "adminCambiarEstadoContenido", hoja, id, nuevo_estado: nuevoEstado });
+  toast("✅ Estado actualizado a " + nuevoEstado);
+  recargarDatosApp();
+}
+
+function dirExportarAlumnos() {
+  const filas = [["CI_Alumno", "Apellidos_Nombres", "Grado_Curso", "Seccion", "Turno", "Encargado", "CI_Encargado", "WhatsApp", "Estado"]];
+  (APP.sesion.adminData.alumnos || []).forEach(a => filas.push([a.CI_Alumno, a.Apellidos_Nombres, a.Grado_Curso, a.Seccion, a.Turno, a.Nombre_Encargado, a.CI_Encargado, a.WhatsApp_Encargado, a.Estado]));
+  descargarExcelCSV(`Nomina_MEC_${APP.escuela.id}.csv`, filas);
+}
+
+function dirExportarDocentes() {
+  const filas = [["Grado_Curso", "Seccion", "Turno", "Materia", "CI_Docente"]];
+  (APP.sesion.adminData.todasMaterias || []).forEach(m => filas.push([m.Grado_Curso, m.Seccion, m.Turno, m.Materia, m.CI_Docente]));
+  descargarExcelCSV(`Catedras_${APP.escuela.id}.csv`, filas);
+}
+
+async function dirEjecutarDiag() {
+  const box = document.getElementById("dirDiagBox");
+  box.innerHTML = "Probando enlaces...";
+  const t0 = performance.now();
+  try {
+    const res = await fetch(`${APP.escuela.urlScript}?action=ping&token=${encodeURIComponent(APP.escuela.token || "")}`);
+    const data = await res.json();
+    const ms = Math.round(performance.now() - t0);
+    box.innerHTML = `<span class="pill pill-green">✅ Conectado (${ms} ms)</span><p style="font-size:13px;margin-top:8px">${data.mensaje}</p>`;
+  } catch (e) {
+    box.innerHTML = `<span class="pill pill-red">❌ Error de conexión</span>`;
+  }
+}

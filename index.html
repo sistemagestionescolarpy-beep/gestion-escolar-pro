@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0F2A54" id="metaThemeColor">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>Portal Educativo 360 — Gestión Escolar Digital</title>
+<link rel="manifest" href="manifest.json">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700&display=swap');
+:root{
+  --navy:#0F2A54;
+  --blue:#1D4ED8;
+  --sky:#0EA5E9;
+  --amber:#F59E0B;
+  --green:#059669;
+  --bg:#F1F5F9;
+  --card:#FFFFFF;
+  --muted:#64748B;
+  --border:#E2E8F0;
+  --radius:16px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:#0F172A;-webkit-font-smoothing:antialiased;padding-bottom:90px}
+h1,h2,h3,b{font-family:'Plus Jakarta Sans',sans-serif}
+button{font-family:inherit}
+a{color:var(--blue);text-decoration:none}
+
+/* TOPBAR */
+.topbar{background:linear-gradient(135deg,var(--navy) 0%,var(--blue) 100%);color:white;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:40;box-shadow:0 4px 16px rgba(15,42,84,0.25)}
+.topbar .brand{display:flex;align-items:center;gap:12px}
+.logo{width:44px;height:44px;background:white;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 2px 8px rgba(0,0,0,0.15);overflow:hidden;padding:3px}
+.logo img{width:100%;height:100%;object-fit:contain}
+.brand h1{font-size:15px;line-height:1.1;font-weight:800}
+.brand p{font-size:11px;opacity:0.85;letter-spacing:0.4px}
+.top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chip{font-size:11px;font-weight:700;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.2);color:white}
+
+/* SHELL DESKTOP + MOBILE */
+.shell{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:265px 1fr;gap:20px;padding:20px 16px}
+@media(max-width:960px){
+  .shell{grid-template-columns:1fr;padding:12px 12px 104px!important}
+  .sidebar{display:none}
+  .mobile-nav{display:grid!important}
+}
+.sidebar{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;position:sticky;top:76px;height:fit-content;max-height:calc(100vh - 92px);overflow-y:auto}
+.menu-label{font-size:11px;font-weight:700;letter-spacing:0.8px;color:var(--muted);margin:14px 0 8px;text-transform:uppercase}
+.menu-btn{width:100%;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid transparent;background:transparent;text-align:left;font-size:13.5px;font-weight:600;color:#334155;cursor:pointer;transition:0.15s;margin-bottom:2px}
+.menu-btn:hover{background:#F8FAFC;border-color:var(--border)}
+.menu-btn.active{background:#EFF6FF;border-color:#BFDBFE;color:var(--blue)}
+.menu-btn .ic{width:32px;height:32px;border-radius:10px;background:#F1F5F9;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
+.menu-btn.active .ic{background:var(--blue);color:white}
+.badge-count{margin-left:auto;background:#EF4444;color:white;font-size:11px;font-weight:800;padding:2px 7px;border-radius:999px}
+.content{min-width:0}
+
+/* CARDS, KPIS, BUTTONS, TABLES */
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px;box-shadow:0 2px 10px rgba(15,42,84,0.04);margin-bottom:14px}
+.card-title{font-size:16px;font-weight:800;display:flex;align-items:center;gap:8px;margin-bottom:4px;color:var(--navy)}
+.card-sub{font-size:13px;color:var(--muted);margin-bottom:14px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+@media(max-width:700px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px}
+.kpi b{font-size:22px;display:block;color:var(--navy)}
+.kpi span{font-size:11px;color:var(--muted);font-weight:600;letter-spacing:0.3px;text-transform:uppercase}
+.kpi small{font-size:11px;color:var(--muted)}
+.kpi.blue{border-left:4px solid var(--blue)}.kpi.green{border-left:4px solid var(--green)}.kpi.amber{border-left:4px solid var(--amber)}.kpi.navy{border-left:4px solid var(--navy)}.kpi.red{border-left:4px solid #DC2626}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:700px){.grid2{grid-template-columns:1fr}}
+.list-item{display:flex;gap:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:white;margin-bottom:8px;align-items:center;flex-wrap:wrap}
+.avatar{width:40px;height:40px;border-radius:10px;background:#EFF6FF;color:var(--blue);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;flex-shrink:0}
+.pill{font-size:11px;font-weight:700;padding:4px 9px;border-radius:999px;display:inline-block}
+.pill-green{background:#DCFCE7;color:#166534}.pill-amber{background:#FEF3C7;color:#92400E}.pill-blue{background:#DBEAFE;color:#1E40AF}.pill-red{background:#FEE2E2;color:#991B1B}.pill-gray{background:#F1F5F9;color:#475569;border:1px solid var(--border)}
+.btn{border:none;padding:10px 15px;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:0.15s}
+.btn-primary{background:var(--blue);color:white}.btn-primary:hover{filter:brightness(1.08)}
+.btn-ghost{background:#F1F5F9;color:#334155;border:1px solid var(--border)}
+.btn-success{background:var(--green);color:white}.btn-amber{background:var(--amber);color:#0F2A54}.btn-whatsapp{background:#25D366;color:white}.btn-danger{background:#DC2626;color:white}
+.btn:disabled{opacity:0.5;cursor:not-allowed}
+.input,.select,.textarea{width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:10px;font-size:14px;background:white;outline:none}
+.input:focus,.select:focus,.textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px #DBEAFE}
+.textarea{min-height:80px;resize:vertical}
+.table-wrap{overflow:auto;border:1px solid var(--border);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:var(--navy);color:white;padding:10px 8px;text-align:left;white-space:nowrap;font-size:12px}
+td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
+.progress{height:8px;background:#F1F5F9;border-radius:999px;overflow:hidden}
+.progress i{display:block;height:100%;background:var(--green);border-radius:999px}
+.mini-alert{background:#FFFBEB;border:1px solid #FDE68A;padding:10px 12px;border-radius:10px;font-size:12px;margin:10px 0}
+.mini-alert-blue{background:#EFF6FF;border-color:#BFDBFE;color:#1E3A8A}
+.mini-alert-green{background:#ECFDF5;border-color:#A7F3D0;color:#065F46}
+
+/* PORTADA ESTILO SAGRADO 360 DINÁMICA POR INSTITUCIÓN */
+.pt-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px;
+  background:radial-gradient(700px 400px at 50% 0%,#DBEAFE 0%,rgba(219,234,254,0) 70%),
+    linear-gradient(160deg,#EFF6FF 0%,#FFFFFF 55%,#EAF2FF 100%);
+  position:relative;overflow:auto}
+.pt-wrap::before,.pt-wrap::after{content:'';position:absolute;border-radius:50%;pointer-events:none}
+.pt-wrap::before{width:420px;height:420px;left:-180px;bottom:-190px;background:radial-gradient(circle,#93C5FD44,#93C5FD00 70%)}
+.pt-wrap::after{width:360px;height:360px;right:-150px;top:-140px;background:radial-gradient(circle,#1D4ED822,#1D4ED800 70%)}
+.pt-bg-flag{position:static;display:inline-block;vertical-align:middle;margin-left:8px;width:44px;height:27px;
+  border:1px solid #CBD5E1;border-radius:4px;overflow:hidden;line-height:0;
+  background:linear-gradient(to bottom,#D52B1E 0 33.33%,#FFFFFF 33.33% 66.66%,#0038A8 66.66% 100%);
+  box-shadow:0 2px 6px rgba(15,42,84,.18)}
+.pt-bg-flag svg{width:100%;height:100%;display:block}
+.pt-card{position:relative;z-index:1;width:100%;max-width:540px;background:rgba(255,255,255,0.97);
+  border:1px solid #BFDBFE;border-radius:28px;
+  box-shadow:0 24px 64px rgba(15,42,84,0.16);padding:24px 24px 20px;text-align:center}
+.pt-logo{width:108px;height:118px;object-fit:contain;display:block;margin:0 auto 6px;
+  filter:drop-shadow(0 7px 13px rgba(15,42,84,0.16))}
+.pt-title{font-size:26px;font-weight:900;color:var(--navy);letter-spacing:1.2px;line-height:1.08;margin:3px 0 5px}
+.pt-tagline{font-size:11px;font-weight:900;letter-spacing:2.2px;color:var(--blue);margin:0 0 10px}
+.pt-sub{font-size:12px;color:#334155;font-weight:700;line-height:1.45}
+.pt-sub strong{display:block;color:var(--navy);font-size:14.5px;letter-spacing:.3px}
+.pt-motto{font-size:13px;font-weight:600;font-style:italic;color:#475569;margin:8px 0 0}
+.pt-place{font-size:10.5px;font-weight:800;letter-spacing:1.2px;color:var(--blue);margin-top:8px}
+.pt-rule{height:3px;width:76px;margin:13px auto 16px;border-radius:99px;background:var(--blue)}
+.pt-roles{display:grid;gap:10px;margin:0 0 14px}
+.pt-role{display:flex;align-items:center;gap:12px;width:100%;padding:12px 16px;border:none;cursor:pointer;
+  border-radius:99px;color:#fff;font-size:15.5px;font-weight:800;text-align:left;
+  box-shadow:0 8px 20px rgba(15,42,84,0.16);transition:transform .12s, box-shadow .12s}
+.pt-role:active{transform:scale(0.985)}
+.pt-role .pt-ic{width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,0.92);
+  display:flex;align-items:center;justify-content:center;font-size:20px;flex:0 0 auto}
+.pt-role small{display:block;font-size:10.5px;font-weight:600;opacity:0.92;letter-spacing:0.2px}
+.pt-est{background:linear-gradient(135deg,#2563EB,#1E40AF)}
+.pt-pad{background:linear-gradient(135deg,#1D4ED8,#1E3A8A)}
+.pt-doc{background:linear-gradient(135deg,#3B82F6,#1D4ED8)}
+.pt-dir{background:linear-gradient(135deg,#12336B,#0F2A54)}
+.pt-role.active{outline:3px solid var(--navy);outline-offset:2px}
+.pt-form{text-align:left;background:#F8FAFF;border:1px solid #E3E9F4;border-radius:16px;padding:14px;margin-top:4px}
+.pt-foot{margin-top:14px;font-size:10.5px;color:#94A3B8;line-height:1.5}
+.pt-foot b{color:#64748B}
+.pt-ver{display:inline-block;margin-top:6px;background:#EFF6FF;color:var(--blue);border:1px solid #BFDBFE;
+  border-radius:99px;padding:2px 9px;font-size:10px;font-weight:800}
+
+/* BARRA INFERIOR MÓVIL + BOTÓN FLOTANTE ARRASTRABLE */
+.mobile-nav{position:fixed;bottom:0;left:0;right:0;background:white;border-top:1px solid var(--border);display:none;z-index:990;grid-template-columns:repeat(5,1fr);padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -4px 14px rgba(15,23,42,0.06)}
+.mnav{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;border:none;background:transparent;font-size:10px;font-weight:700;color:#64748B;cursor:pointer;min-height:50px;justify-content:center}
+.mnav.active{color:var(--blue)}
+.mnav i{font-size:19px;font-style:normal}
+.mnav span{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:9.5px}
+#menuFab{position:fixed;z-index:995;width:54px;height:54px;border-radius:50%;border:none;
+  background:var(--navy);color:white;font-size:22px;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 8px 22px rgba(15,23,42,0.38);cursor:grab;touch-action:none;user-select:none;font-weight:800}
+.toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#0F172A;color:white;padding:11px 16px;border-radius:999px;font-size:13px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,0.22);display:none;z-index:1200;max-width:92%;text-align:center}
+.modal-bg{position:fixed;inset:0;background:rgba(15,23,42,0.55);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:16px;z-index:1100}
+.modal{background:white;border-radius:16px;max-width:660px;width:100%;max-height:92vh;overflow:auto;padding:18px;border:1px solid var(--border);box-shadow:0 20px 50px rgba(0,0,0,0.25)}
+.quiz-card{border:2px solid var(--border);border-radius:14px;background:white;padding:14px;margin-bottom:12px}
+.opt{padding:11px 12px;border:2px solid var(--border);border-radius:10px;background:#F8FAFC;margin-bottom:8px;cursor:pointer;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600}
+.opt.selected{border-color:var(--blue);background:#EFF6FF}
+.opt.correct{border-color:#86EFAC;background:#DCFCE7}
+.opt.wrong{border-color:#FCA5A5;background:#FEE2E2}
+.school-item{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border);border-radius:12px;margin-bottom:10px;cursor:pointer;text-align:left;background:#fff}
+.school-item:hover{border-color:var(--blue);background:#EFF6FF}
+.school-item img{width:46px;height:46px;border-radius:10px;object-fit:contain}
+</style>
+</head>
+<body>
+
+<!-- PANTALLA DE CARGA -->
+<div id="screen-loading" class="pt-wrap">
+  <div class="pt-card" style="padding:40px 24px">
+    <div style="font-size:38px;margin-bottom:10px">🏫</div>
+    <h2 style="color:var(--navy);font-size:18px">Conectando con la plataforma educativa...</h2>
+    <p style="font-size:12.5px;color:var(--muted);margin-top:6px">Verificando institución y credenciales</p>
+  </div>
+</div>
+
+<!-- SELECTOR DE INSTITUCIÓN -->
+<div id="screen-selector" class="pt-wrap" style="display:none">
+  <div class="pt-card">
+    <div class="pt-title" style="font-size:22px">PORTAL EDUCATIVO 360</div>
+    <div class="pt-tagline">RED DE INSTITUCIONES CONECTADAS</div>
+    <div class="pt-rule"></div>
+    <p style="font-size:13px;color:var(--muted);margin-bottom:14px">Seleccione su escuela o colegio para ingresar:</p>
+    <div id="listaEscuelas"></div>
+  </div>
+</div>
+
+<!-- PANTALLA DE SUSPENSIÓN POR MORA -->
+<div id="screen-bloqueado" class="pt-wrap" style="display:none">
+  <div class="pt-card" style="border-top:6px solid #DC2626">
+    <img id="blockLogo" class="pt-logo" src="" alt="Escudo">
+    <h2 style="color:#DC2626;font-size:21px;margin:8px 0">Servicio Temporalmente Suspendido</h2>
+    <p id="blockMensaje" style="font-size:13.5px;color:#334155;line-height:1.5;margin-bottom:16px"></p>
+    <button class="btn btn-ghost" onclick="cambiarEscuela()">← Volver al selector de instituciones</button>
+  </div>
+</div>
+
+<!-- PORTADA DE INGRESO ESTILO SAGRADO 360 -->
+<div id="screen-login" class="pt-wrap" style="display:none">
+  <div class="pt-card">
+    <img id="portadaLogo" class="pt-logo" alt="Escudo Institucional" src="">
+    <div id="portadaTituloCorto" class="pt-title">PORTAL 360</div>
+    <div class="pt-tagline">MI ESCUELA, MI COMUNIDAD</div>
+    <div class="pt-sub"><strong id="portadaNombreInst">INSTITUCIÓN EDUCATIVA</strong><span id="portadaSubtitulo">Sistema Integral de Gestión Escolar</span></div>
+    <div id="portadaLema" class="pt-motto">Conectando familias, fortaleciendo la educación.</div>
+    <div class="pt-place"><span id="portadaCiudad">PARAGUAY</span><span class="pt-bg-flag" role="img" aria-label="Bandera de Paraguay">
+      <svg viewBox="0 0 58 36" aria-hidden="true">
+        <circle cx="29" cy="18" r="7.3" fill="#fff" stroke="#12336B" stroke-width="1.2"/>
+        <circle cx="29" cy="18" r="5.6" fill="none" stroke="#2E7D32" stroke-width=".8"/>
+        <path d="M29 13.1l1.35 3.2 3.45.25-2.65 2.15.85 3.35L29 20.2l-3 1.85.85-3.35-2.65-2.15 3.45-.25z" fill="#E5A900" stroke="#9A6A00" stroke-width=".35"/>
+        <circle cx="29" cy="18" r="1" fill="#D52B1E"/>
+      </svg></span></div>
+    <div class="pt-rule"></div>
+
+    <div class="pt-roles" id="roleTabs">
+      <button class="pt-role pt-est" data-role="estudiante" onclick="pickRole('estudiante')">
+        <span class="pt-ic">🎒</span>
+        <span>Acceso Estudiantes<small>con cédula y PIN</small></span>
+      </button>
+      <button class="pt-role pt-pad" data-role="padre" onclick="pickRole('padre')">
+        <span class="pt-ic">👨‍👩‍👧</span>
+        <span>Acceso Padres y Tutores<small>con cédula del hijo y PIN · solo lectura</small></span>
+      </button>
+      <button class="pt-role pt-doc" data-role="docente" onclick="pickRole('docente')">
+        <span class="pt-ic">👩‍🏫</span>
+        <span>Acceso Docentes<small>con cédula / correo y PIN</small></span>
+      </button>
+      <button class="pt-role pt-dir" data-role="director" onclick="pickRole('director')">
+        <span class="pt-ic">🏫</span>
+        <span>Acceso Dirección<small>con clave institucional</small></span>
+      </button>
+    </div>
+
+    <!-- FORMULARIO ESTUDIANTE -->
+    <div id="form-estudiante" class="pt-form" style="display:none">
+      <div style="font-size:12.5px;color:#334155;margin-bottom:8px">Escribí tu <b>cédula</b> y tu <b>PIN de 4 dígitos</b>.</div>
+      <input id="estCodigo" class="input" placeholder="Tu cédula sin puntos" style="margin:0 0 8px">
+      <input id="estPin" class="input" inputmode="numeric" maxlength="4" placeholder="PIN de 4 dígitos" style="margin:0 0 10px">
+      <button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px" onclick="loginRol('ESTUDIANTE')">Ingresar como estudiante →</button>
+    </div>
+
+    <!-- FORMULARIO PADRE / ENCARGADO -->
+    <div id="form-padre" class="pt-form" style="display:none">
+      <div style="font-size:12.5px;color:#334155;margin-bottom:8px">Entrá con la <b>cédula de tu hijo/a</b> (o tu cédula de encargado) y el <b>PIN</b>.</div>
+      <input id="padreCiHijo" class="input" placeholder="Cédula sin puntos" inputmode="numeric" style="margin:0 0 8px">
+      <input id="padrePinHijo" class="input" placeholder="PIN de 4 dígitos" inputmode="numeric" maxlength="4" style="margin:0 0 10px">
+      <button class="btn btn-success" style="width:100%;justify-content:center;padding:13px" onclick="loginRol('ENCARGADO')">Ver el progreso de mi hijo/a →</button>
+      <div style="font-size:11px;color:#64748B;margin-top:8px">Vas a ver asistencias, tareas, uniforme, aporte, calificaciones e informes. <b>Solo lectura + mensajes al docente.</b></div>
+    </div>
+
+    <!-- FORMULARIO DOCENTE -->
+    <div id="form-docente" class="pt-form" style="display:none">
+      <div style="font-size:12.5px;color:#334155;margin-bottom:8px">Entrá con tu <b>Cédula de Identidad</b> (o correo) y tu <b>PIN</b>.</div>
+      <input id="docCi" class="input" placeholder="Cédula o correo institucional" style="margin:0 0 8px">
+      <input id="docPin" class="input" inputmode="numeric" maxlength="6" placeholder="PIN de acceso" style="margin:0 0 10px">
+      <button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px" onclick="loginRol('DOCENTE')">Entrar como docente →</button>
+    </div>
+
+    <!-- FORMULARIO DIRECCIÓN -->
+    <div id="form-director" class="pt-form" style="display:none">
+      <div style="font-size:12.5px;color:#334155;margin-bottom:8px">Acceso de <b>Dirección</b>: panel general, alumnos, docentes, reportes MEC y comunicados.</div>
+      <input id="dirCi" class="input" placeholder="CI del Director / Administrador" style="margin:0 0 8px">
+      <input id="dirPin" class="input" type="password" placeholder="Clave / PIN de Dirección" style="margin:0 0 10px" onkeypress="if(event.key==='Enter')loginRol('ADMIN')">
+      <button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px" onclick="loginRol('ADMIN')">🏫 Entrar como Dirección →</button>
+    </div>
+
+    <div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+      <button class="btn btn-ghost" style="font-size:11.5px;padding:7px 12px" onclick="cambiarEscuela()">🏫 Cambiar de institución</button>
+    </div>
+
+    <div class="pt-foot">
+      <b id="footNombreEscuela">Portal Educativo 360</b> · uso oficial institucional<br>
+      Funciona en celular y computadora · <span class="pt-ver">SaaS Multiescuela v3.0</span>
+    </div>
+  </div>
+</div>
+
+<!-- APLICACIÓN PRINCIPAL -->
+<div id="screen-app" style="display:none">
+  <div class="topbar">
+    <div class="brand">
+      <div class="logo"><img id="topLogo" src="" alt="Escudo"></div>
+      <div>
+        <h1 id="brandName">Portal 360</h1>
+        <p id="brandSub">GESTIÓN ESCOLAR DIGITAL</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="chip" id="userChip">Usuario</span>
+      <button class="btn" style="background:white;color:var(--navy);padding:7px 12px;border-radius:999px;font-size:12px" onclick="recargarDatosApp()">🔄 Actualizar</button>
+      <button class="btn" style="background:white;color:var(--navy);padding:7px 12px;border-radius:999px;font-size:12px" onclick="logout()">Salir</button>
+    </div>
+  </div>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content" id="appContent"></main>
+  </div>
+  <div class="mobile-nav" id="mobileNav"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="modal-bg" id="modalBg" onclick="if(event.target===this) closeModal()"><div class="modal" id="modalBox"></div></div>
+
+<script src="saas_core.js"></script>
+<script src="mod_direccion.js"></script>
+<script src="mod_docente.js"></script>
+<script src="mod_familia.js"></script>
+</body>
+</html>
