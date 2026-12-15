@@ -1,5 +1,6 @@
 /**
- * PORTAL DOCENTES (DE GRADO Y CATEDRÁTICOS) - 13 MÓDULOS COMPLETOS
+ * PORTAL DOCENTES (DE GRADO Y CATEDRÁTICOS) - ARCHIVO COMPLETO
+ * Incluye escritura directa de resultados de Tareas y Lista de Cotejo en Planilla Oficial (ACT/PROY).
  */
 
 window.DOC_CTX = {
@@ -14,7 +15,7 @@ function iniciarModuloDocente(data) {
     { id: "asistencia", ic: "✅", label: "Asistencia", sub: "Toma de lista" },
     { id: "tareas", ic: "✨", label: "Tareas", sub: "Interactivas y cuaderno" },
     { id: "cotejo", ic: "☑️", label: "Lista de cotejo", sub: "10 indicadores" },
-    { id: "notas", ic: "📈", label: "Calificaciones", sub: "Puntajes por etapa" },
+    { id: "notas", ic: "📈", label: "Calificaciones", sub: "Puntajes y Planilla Oficial" },
     { id: "informes", ic: "📄", label: "Informes", sub: "Trimestrales" },
     { id: "uniforme", ic: "👕", label: "Uniforme", sub: "Completo / incompleto" },
     { id: "aporte", ic: "🤝", label: "Aporte voluntario", sub: "Total / parcial / pend." },
@@ -44,7 +45,7 @@ function renderVistaDocente(sec) {
   const c = document.getElementById("appContent");
   const asigs = APP.sesion.asignaciones || [];
   if (!asigs.length) {
-    c.innerHTML = `<div class="card"><div class="card-title">👩‍🏫 Sin cátedras asignadas</div><p style="color:var(--muted)">Solicite a Dirección que le asigne su grado o materias en el módulo "Quién dicta qué".</p></div>`;
+    c.innerHTML = `<div class="card"><div class="card-title">👩‍🏫 Sin cátedras asignadas</div><p style="color:var(--muted)">Solicite a Dirección que le asigne su grado o materias en el módulo "Docentes" o "Cursos y planillas".</p></div>`;
     return;
   }
 
@@ -163,12 +164,15 @@ function renderVistaDocente(sec) {
       </div>
 
       <div class="card">
-        <div class="card-title">📥 Seguimiento y traslado automático a planilla</div>
+        <div class="card-title">📥 Seguimiento y traslado a planilla</div>
         <select id="selTarSeg" class="select" onchange="docRenderEntregas()" style="margin-bottom:10px">
           ${tareas.map(t => `<option value="${t.ID_Tarea}">${t.Titulo} (${t.Tipo_Tarea} · Turno: ${t.Turno_Destino})</option>`).join("") || "<option value=''>Sin tareas</option>"}
         </select>
         <div id="boxEntregas"></div>
-        <button class="btn btn-success" style="margin-top:10px" onclick="docTrasladarAPlanilla()">📊 Trasladar puntajes a Calificaciones</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="btn btn-ghost" onclick="docTrasladarAPlanilla()">📊 Guardar en Calificaciones App</button>
+          <button class="btn btn-success" onclick="docAbrirModalVolcarOficial('TAREA')">📤 Escribir directo en Planilla Oficial (ACT/PROY)</button>
+        </div>
       </div>
     `;
     docRenderEntregas();
@@ -178,7 +182,7 @@ function renderVistaDocente(sec) {
     c.innerHTML = selectorCursoHTML + `
       <div class="card">
         <div class="card-title">☑️ Lista de cotejo (10 indicadores institucionales)</div>
-        <div class="card-sub">Cada indicador vale 1 punto y suma directo a la planilla de notas</div>
+        <div class="card-sub">Cada indicador vale 1 punto y luego puedes enviarlo directo a la Planilla Oficial del grado</div>
         <div class="grid2" style="margin-bottom:8px">
           <select id="cotEtapa" class="select"><option value="1">1.ª Etapa</option><option value="2">2.ª Etapa</option></select>
           <input id="cotFecha" type="date" class="input" value="${hoy}">
@@ -193,12 +197,15 @@ function renderVistaDocente(sec) {
   if (sec === "notas") {
     c.innerHTML = selectorCursoHTML + `
       <div class="card">
-        <div class="card-title">📈 Calificaciones por materia y etapa</div>
+        <div class="card-title">📈 Calificaciones por materia y Planilla Oficial</div>
         <select id="selEval" class="select" onchange="docRenderNotas()" style="margin-bottom:10px">
           ${evaluaciones.map(ev => `<option value="${ev.ID_Eval}">Etapa ${ev.Etapa} — ${ev.Titulo_Actividad} (${ev.Total_Puntos} pts)</option>`).join("") || "<option value=''>Sin evaluaciones</option>"}
         </select>
         <div id="boxGrillaNotas"></div>
-        <button class="btn btn-primary" style="margin-top:10px" onclick="docGuardarNotas()">💾 Guardar calificaciones</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="btn btn-primary" onclick="docGuardarNotas()">💾 Guardar en App</button>
+          <button class="btn btn-success" onclick="docAbrirModalVolcarOficial('EVAL')">📤 Escribir directo en Planilla Oficial (ACT/PROY)</button>
+        </div>
       </div>
     `;
     docRenderNotas();
@@ -318,6 +325,70 @@ function renderVistaDocente(sec) {
   }
 }
 
+async function docAbrirModalVolcarOficial(origen) {
+  const asig = DOC_CTX.asig;
+  toast("⏳ Leyendo columnas de la planilla oficial...");
+  const q = `action=getSlotsOficial&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&token=${encodeURIComponent(APP.escuela.token || "")}`;
+  const res = await fetch(`${APP.escuela.urlScript}?${q}`);
+  const data = await res.json();
+
+  if (data.status !== "ok") {
+    return toast("⚠️ " + (data.mensaje || "Planilla oficial no vinculada."));
+  }
+
+  openModal(`
+    <h3 style="color:var(--navy);margin-bottom:6px">📤 Guardar directamente en Planilla Oficial</h3>
+    <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">
+      Hoja detectada: <b>${data.hoja}</b> · Los puntajes se escribirán en la fila de cada alumno según su cédula.
+    </p>
+    <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">Seleccione la casilla de destino:</label>
+    <select id="selSlotOficial" class="select" style="margin-bottom:14px">
+      ${data.slots.map(s => `<option value="${s.col}">${s.label} — Máx actual: ${s.maxPt} pts (${s.cargados} notas)</option>`).join("")}
+    </select>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-success" onclick="docConfirmarVolcarOficial('${origen}')">💾 Escribir puntajes ahora</button>
+    </div>
+  `);
+}
+
+async function docConfirmarVolcarOficial(origen) {
+  const col_destino = document.getElementById("selSlotOficial").value;
+  const asig = DOC_CTX.asig;
+  const notas_por_ci = {};
+  let max_pt = 0;
+
+  if (origen === "TAREA") {
+    const idTar = document.getElementById("selTarSeg").value;
+    const tar = DOC_CTX.curso.tareas.find(t => t.ID_Tarea === idTar);
+    max_pt = Number(tar?.Total_Puntos || 0);
+    DOC_CTX.curso.entregas.filter(e => e.ID_Tarea === idTar).forEach(e => {
+      notas_por_ci[String(e.CI_Alumno).replace(/\D/g, "")] = Number(e.Puntaje_Obtenido || 0);
+    });
+  } else {
+    const idEv = document.getElementById("selEval").value;
+    const ev = DOC_CTX.curso.evaluaciones.find(x => x.ID_Eval === idEv);
+    max_pt = Number(ev?.Total_Puntos || 0);
+    document.querySelectorAll(".nota-inp").forEach(inp => {
+      if (inp.value !== "") notas_por_ci[String(inp.dataset.ci).replace(/\D/g, "")] = Number(inp.value);
+    });
+  }
+
+  closeModal();
+  toast("⏳ Escribiendo notas en la planilla oficial...");
+  const res = await apiPostEscuela({
+    action: "volcarNotasAOficial",
+    grado: asig.Grado_Curso, seccion: asig.Seccion, turno: asig.Turno,
+    materia: asig.Materia, col_destino, max_pt, notas_por_ci
+  });
+
+  if (res.status === "ok") {
+    toast(`✅ ${res.escritos} puntajes guardados en ${res.hoja} (Columna ${res.colLetra})`);
+  } else {
+    toast("❌ " + (res.mensaje || "No se pudo escribir en la planilla."));
+  }
+}
+
 async function docGuardarAsistencia() {
   const asig = DOC_CTX.asig;
   const fecha = document.getElementById("docAsisFecha").value;
@@ -387,7 +458,7 @@ async function docTrasladarAPlanilla() {
     grado: DOC_CTX.asig.Grado_Curso, seccion: DOC_CTX.asig.Seccion, turno: DOC_CTX.asig.Turno,
     materia: DOC_CTX.asig.Materia, entregas: ents
   });
-  toast("📊 Puntajes trasladados a Calificaciones");
+  toast("📊 Puntajes guardados en Calificaciones App");
 }
 
 async function docGuardarCotejo() {
