@@ -1,6 +1,7 @@
 /**
  * PORTAL DIRECCIÓN (ADMIN) - ARCHIVO COMPLETO
- * Incluye vinculación universal con Planillas Oficiales de todos los ciclos/niveles.
+ * Incluye vinculación universal con Planillas Oficiales de todos los ciclos/niveles
+ * y validación preventiva de enlaces de Google Sheets.
  */
 
 function iniciarModuloDireccion(data) {
@@ -73,7 +74,7 @@ function renderVistaDireccion(sec) {
             ${admin.docentes.map(d => `<option value="${d.CI}">${d.Nombre_Completo} (CI: ${d.CI})</option>`).join("")}
           </select>
         </div>
-        <input id="pgUrl" class="input" placeholder="Pegue aquí el enlace o ID de la Planilla Oficial de Google Sheets" style="margin-bottom:10px">
+        <input id="pgUrl" class="input" placeholder="Pegue aquí el enlace de Google Sheets (docs.google.com/spreadsheets/d/...)" style="margin-bottom:10px">
         <button class="btn btn-primary" onclick="dirVincularPlanillaGrado()">🔗 Vincular, detectar materias y estirar alumnos</button>
       </div>
 
@@ -274,7 +275,13 @@ async function dirVincularPlanillaGrado() {
   const hoja_nomina = document.getElementById("pgHoja").value.trim();
   const ci_docente_default = document.getElementById("pgDocDefault").value;
   const id_planilla = document.getElementById("pgUrl").value.trim();
-  if (!grado || !id_planilla) return toast("Complete Grado y enlace de la Planilla Oficial.");
+
+  if (!grado || !id_planilla) {
+    return toast("Complete Grado y el enlace de Google Sheets.");
+  }
+  if (id_planilla.includes("script.google.com")) {
+    return toast("⚠️ Pegaste el enlace de un Apps Script. Debes pegar el enlace de la hoja de Google Sheets (docs.google.com/spreadsheets/d/...).");
+  }
 
   toast("⏳ Conectando y estirando nómina de estudiantes...");
   const res = await apiPostEscuela({
