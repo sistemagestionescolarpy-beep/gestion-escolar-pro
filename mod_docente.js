@@ -1,6 +1,6 @@
 /**
- * PORTAL DOCENTES (DE GRADO Y CATEDRÁTICOS) - ARCHIVO COMPLETO
- * Incluye escritura directa de resultados de Tareas y Lista de Cotejo en Planilla Oficial (ACT/PROY).
+ * PORTAL DOCENTES (DE GRADO Y CATEDRÁTICOS) - ARCHIVO COMPLETO ACTUALIZADO
+ * Sincroniza entregas de tareas con normalización de CI e IDs y volcado a Planilla Oficial.
  */
 
 window.DOC_CTX = {
@@ -36,7 +36,7 @@ function iniciarModuloDocente(data) {
 async function cargarCursoDocente(idx) {
   const asig = APP.sesion.asignaciones[idx];
   DOC_CTX.asig = asig;
-  const q = `action=getDatosCursoDocente&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&ci_docente=${encodeURIComponent(APP.sesion.usuario.ci)}&token=${encodeURIComponent(APP.escuela.token || "")}`;
+  const q = `action=getDatosCursoDocente&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&ci_docente=${encodeURIComponent(APP.sesion.usuario.ci)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
   const res = await fetch(`${APP.escuela.urlScript}?${q}`);
   DOC_CTX.curso = await res.json();
 }
@@ -52,7 +52,7 @@ function renderVistaDocente(sec) {
   const selectorCursoHTML = `
     <div class="card" style="padding:12px 16px;background:#EFF6FF;border-color:#BFDBFE">
       <label style="font-size:11.5px;font-weight:700;color:var(--navy);display:block;margin-bottom:4px">CURSO Y MATERIA ACTIVA:</label>
-      <select class="select" onchange="cargarCursoDocente(this.value).then(()=>renderVistaDocente('${sec}'))">
+      <select id="selCursoDocActivo" class="select" onchange="cargarCursoDocente(this.value).then(()=>renderVistaDocente('${sec}'))">
         ${asigs.map((m, i) => `<option value="${i}" ${DOC_CTX.asig && DOC_CTX.asig.Materia === m.Materia && DOC_CTX.asig.Grado_Curso === m.Grado_Curso ? "selected" : ""}>${m.Grado_Curso} "${m.Seccion}" (${m.Turno}) — ${m.Materia}</option>`).join("")}
       </select>
     </div>
@@ -89,8 +89,8 @@ function renderVistaDocente(sec) {
           <div><label style="font-size:12px;font-weight:700">Fecha</label><input type="date" id="docAsisFecha" class="input" value="${hoy}"></div>
           <div><label style="font-size:12px;font-weight:700">Tipo de registro</label>
             <select id="docAsisModo" class="select">
-              <option value="MATERIA">Por Materia (${DOC_CTX.asig.Materia})</option>
               <option value="OFICIAL">Oficial del día (visible a familias)</option>
+              <option value="MATERIA">Por Materia (${DOC_CTX.asig.Materia})</option>
             </select>
           </div>
         </div>
@@ -164,7 +164,10 @@ function renderVistaDocente(sec) {
       </div>
 
       <div class="card">
-        <div class="card-title">📥 Seguimiento y traslado a planilla</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+          <div class="card-title" style="margin:0">📥 Seguimiento y traslado a planilla</div>
+          <button class="btn btn-ghost" onclick="docRefrescarEntregas()">🔄 Recargar entregas</button>
+        </div>
         <select id="selTarSeg" class="select" onchange="docRenderEntregas()" style="margin-bottom:10px">
           ${tareas.map(t => `<option value="${t.ID_Tarea}">${t.Titulo} (${t.Tipo_Tarea} · Turno: ${t.Turno_Destino})</option>`).join("") || "<option value=''>Sin tareas</option>"}
         </select>
@@ -325,6 +328,14 @@ function renderVistaDocente(sec) {
   }
 }
 
+async function docRefrescarEntregas() {
+  const idx = document.getElementById("selCursoDocActivo")?.value || 0;
+  toast("⏳ Actualizando entregas desde Drive...");
+  await cargarCursoDocente(idx);
+  docRenderEntregas();
+  toast("✅ Entregas actualizadas");
+}
+
 async function docAbrirModalVolcarOficial(origen) {
   const asig = DOC_CTX.asig;
   toast("⏳ Leyendo columnas de la planilla oficial...");
@@ -359,15 +370,15 @@ async function docConfirmarVolcarOficial(origen) {
   let max_pt = 0;
 
   if (origen === "TAREA") {
-    const idTar = document.getElementById("selTarSeg").value;
-    const tar = DOC_CTX.curso.tareas.find(t => t.ID_Tarea === idTar);
+    const idTar = String(document.getElementById("selTarSeg").value || "").trim();
+    const tar = DOC_CTX.curso.tareas.find(t => String(t.ID_Tarea).trim() === idTar);
     max_pt = Number(tar?.Total_Puntos || 0);
-    DOC_CTX.curso.entregas.filter(e => e.ID_Tarea === idTar).forEach(e => {
+    DOC_CTX.curso.entregas.filter(e => String(e.ID_Tarea).trim() === idTar).forEach(e => {
       notas_por_ci[String(e.CI_Alumno).replace(/\D/g, "")] = Number(e.Puntaje_Obtenido || 0);
     });
   } else {
-    const idEv = document.getElementById("selEval").value;
-    const ev = DOC_CTX.curso.evaluaciones.find(x => x.ID_Eval === idEv);
+    const idEv = String(document.getElementById("selEval").value || "").trim();
+    const ev = DOC_CTX.curso.evaluaciones.find(x => String(x.ID_Eval).trim() === idEv);
     max_pt = Number(ev?.Total_Puntos || 0);
     document.querySelectorAll(".nota-inp").forEach(inp => {
       if (inp.value !== "") notas_por_ci[String(inp.dataset.ci).replace(/\D/g, "")] = Number(inp.value);
@@ -438,20 +449,21 @@ async function docPublicarTarea() {
 }
 
 function docRenderEntregas() {
-  const idTar = document.getElementById("selTarSeg")?.value;
+  const idTar = String(document.getElementById("selTarSeg")?.value || "").trim();
   const box = document.getElementById("boxEntregas");
   if (!box || !idTar) return;
-  const ents = DOC_CTX.curso.entregas.filter(e => e.ID_Tarea === idTar);
-  box.innerHTML = DOC_CTX.curso.alumnos.map(al => {
-    const e = ents.find(x => String(x.CI_Alumno) === String(al.CI_Alumno));
+  const ents = (DOC_CTX.curso.entregas || []).filter(e => String(e.ID_Tarea).trim() === idTar);
+  box.innerHTML = (DOC_CTX.curso.alumnos || []).map(al => {
+    const ciAl = String(al.CI_Alumno).replace(/\D/g, "");
+    const e = ents.find(x => String(x.CI_Alumno).replace(/\D/g, "") === ciAl);
     return `<div class="list-item"><div style="flex:1"><b>${al.Apellidos_Nombres}</b> ${e && e.Foto_URL ? `· <a href="${e.Foto_URL}" target="_blank">Ver foto Drive ↗</a>` : ""}</div><span class="pill ${e ? 'pill-green' : 'pill-amber'}">${e ? e.Puntaje_Obtenido + ' pts' : 'Pendiente'}</span></div>`;
   }).join("");
 }
 
 async function docTrasladarAPlanilla() {
-  const idTar = document.getElementById("selTarSeg")?.value;
-  const tarea = DOC_CTX.curso.tareas.find(t => t.ID_Tarea === idTar);
-  const ents = DOC_CTX.curso.entregas.filter(e => e.ID_Tarea === idTar);
+  const idTar = String(document.getElementById("selTarSeg")?.value || "").trim();
+  const tarea = DOC_CTX.curso.tareas.find(t => String(t.ID_Tarea).trim() === idTar);
+  const ents = DOC_CTX.curso.entregas.filter(e => String(e.ID_Tarea).trim() === idTar);
   if (!tarea || !ents.length) return toast("No hay entregas para trasladar.");
   await apiPostEscuela({
     action: "trasladarTareaAPlanilla", id_tarea: idTar, titulo: tarea.Titulo, total_puntos: tarea.Total_Puntos,
@@ -476,12 +488,13 @@ async function docGuardarCotejo() {
 }
 
 function docRenderNotas() {
-  const idEv = document.getElementById("selEval")?.value;
-  const ev = DOC_CTX.curso.evaluaciones.find(x => x.ID_Eval === idEv);
+  const idEv = String(document.getElementById("selEval")?.value || "").trim();
+  const ev = DOC_CTX.curso.evaluaciones.find(x => String(x.ID_Eval).trim() === idEv);
   const box = document.getElementById("boxGrillaNotas");
   if (!box || !ev) return;
   box.innerHTML = DOC_CTX.curso.alumnos.map(al => {
-    const n = DOC_CTX.curso.calificaciones.find(x => x.ID_Eval === idEv && String(x.CI_Alumno) === String(al.CI_Alumno));
+    const ciAl = String(al.CI_Alumno).replace(/\D/g, "");
+    const n = DOC_CTX.curso.calificaciones.find(x => String(x.ID_Eval).trim() === idEv && String(x.CI_Alumno).replace(/\D/g, "") === ciAl);
     return `<div class="list-item"><div style="flex:1"><b>${al.Apellidos_Nombres}</b></div><input type="number" class="input nota-inp" data-ci="${al.CI_Alumno}" value="${n ? n.Puntos_Logrados : ''}" max="${ev.Total_Puntos}" style="width:90px"></div>`;
   }).join("");
 }
