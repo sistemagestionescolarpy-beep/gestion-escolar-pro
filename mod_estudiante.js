@@ -1,9 +1,10 @@
 /**
  * PORTAL ESTUDIANTES Y FAMILIAS (mod_familia.js / mod_estudiante.js) - ARCHIVO COMPLETO
- * - Muestra exactamente las columnas B a H de la Planilla Oficial MEC (sin Col I)
- * - Incluye botón "🖨️ Imprimir Libreta (PDF)" con formato institucional oficial
- * - Estudiante: resuelve evaluaciones interactivas (6 tipos) y sube fotos de cuaderno
- * - Padre / Encargado: modo SOLO LECTURA en tareas, notas, asistencia, uniforme y aporte
+ * - Boletín Oficial MEC (columnas B a H sin Col I) + Impresión Libreta PDF
+ * - Aporte Voluntario / ACE en modo SOLO LECTURA con mensajes motivadores según estado:
+ *   Pago Total, Pago Parcial y Pendiente
+ * - Estudiante: evaluaciones interactivas (6 tipos) y fotos de cuaderno
+ * - Padre / Encargado: modo SOLO LECTURA en tareas, notas, asistencia, uniforme y aporte ACE
  */
 
 window.FAM_EXAM = {
@@ -18,7 +19,7 @@ function iniciarModuloFamilia(data) {
     { id: "notas", ic: "📊", label: esPadre ? "Calificaciones" : "Mis notas", sub: "Planilla Oficial MEC" },
     { id: "asistencia", ic: "✅", label: esPadre ? "Asistencia" : "Mi asistencia", sub: esPadre ? "Solo lectura" : "Registro mensual" },
     { id: "uniforme", ic: "👕", label: "Uniforme", sub: esPadre ? "Solo lectura" : "Control diario" },
-    ...(esPadre ? [{ id: "aporte", ic: "🤝", label: "Aporte voluntario", sub: "Solo lectura" }] : []),
+    ...(esPadre ? [{ id: "aporte", ic: "🤝", label: "Aporte ACE", sub: "Solo lectura · Cooperadora" }] : []),
     { id: "avisos", ic: "📢", label: "Avisos", sub: "De docentes y dirección" },
     ...(esPadre ? [{ id: "mensajes", ic: "✉️", label: "Mensajes", sub: "Escribir al docente" }] : []),
     { id: "recursos", ic: "📚", label: "Cuadernillos MEC", sub: "Material de estudio" }
@@ -55,6 +56,52 @@ function famEsc_(s) {
   return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
+function famFormatoGs_(monto) {
+  const n = Number(monto || 0);
+  return "Gs. " + n.toLocaleString("es-PY");
+}
+
+function famInfoMotivacionAporte_(estadoRaw) {
+  const up = String(estadoRaw || "Pendiente").toUpperCase();
+  if (up.includes("TOTAL")) {
+    return {
+      etiqueta: "Pago Total",
+      pillCls: "pill-green",
+      bg: "#F0FDF4",
+      border: "#BBF7D0",
+      accent: "#059669",
+      color: "#14532D",
+      icono: "🌟",
+      titulo: "¡Muchas gracias por su compromiso!",
+      texto: "Su aporte voluntario ACE está al día y ayuda directamente a mejorar los espacios y materiales para todos los estudiantes."
+    };
+  }
+  if (up.includes("PARCIAL")) {
+    return {
+      etiqueta: "Pago Parcial",
+      pillCls: "pill-amber",
+      bg: "#FFFBEB",
+      border: "#FDE68A",
+      accent: "#D97706",
+      color: "#78350F",
+      icono: "💛",
+      titulo: "¡Gracias por su valioso aporte!",
+      texto: "Ya registramos su entrega parcial. Cuando le sea posible, podrá completar el saldo en la comisión ACE. ¡Entre todos construimos una mejor escuela!"
+    };
+  }
+  return {
+    etiqueta: "Pendiente",
+    pillCls: "pill-red",
+    bg: "#EFF6FF",
+    border: "#BFDBFE",
+    accent: "#1D4ED8",
+    color: "#1E3A8A",
+    icono: "🤝",
+    titulo: "Aporte Voluntario ACE — Comunidad Educativa",
+    texto: "Recordamos con cariño que su aporte voluntario ACE es de gran ayuda para las mejoras y actividades de nuestros niños y niñas. Cuando pueda acercarse a colaborar, será bienvenido. ¡Gracias por ser parte de nuestra comunidad!"
+  };
+}
+
 function renderVistaFamilia(sec) {
   const c = document.getElementById("appContent");
   const s = APP.sesion;
@@ -65,6 +112,7 @@ function renderVistaFamilia(sec) {
     const pendientes = s.tareas.filter(t => !s.entregas.some(e => String(e.ID_Tarea).trim() === String(t.ID_Tarea).trim()));
     const presentes = s.asistencia.filter(a => a.Estado === "P").length;
     const cantMatOficial = (s.notasOficialesMEC && s.notasOficialesMEC.materias) ? s.notasOficialesMEC.materias.length : 0;
+    const aportesPagados = (s.aporte || []).filter(ap => String(ap.Estado_Aporte || "").toUpperCase().includes("TOTAL")).length;
 
     c.innerHTML = `
       <div class="card" style="background:linear-gradient(135deg,${esPadre ? '#166534,#059669' : 'var(--navy),var(--blue)'});color:#fff">
@@ -77,7 +125,7 @@ function renderVistaFamilia(sec) {
 
       ${esPadre ? `
         <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-left:4px solid #059669;padding:10px 14px;border-radius:10px;font-size:12.5px;color:#14532D;margin-bottom:14px">
-          👪 <b>Cuenta de Familia (Solo lectura):</b> Usted puede supervisar tareas, evaluaciones, asistencia, uniforme y calificaciones oficiales de su hijo/a. Las evaluaciones las responde únicamente el estudiante desde su acceso.
+          👪 <b>Cuenta de Familia (Solo lectura):</b> Usted puede supervisar tareas, evaluaciones, asistencia, uniforme, aporte ACE y calificaciones oficiales de su hijo/a.
         </div>
       ` : ""}
 
@@ -85,6 +133,7 @@ function renderVistaFamilia(sec) {
         <div class="kpi amber"><span>Evaluaciones / Tareas</span><b>${pendientes.length}</b><small>Pendientes de entrega</small></div>
         <div class="kpi green"><span>Asistencias</span><b>${presentes}</b><small>Días presentes</small></div>
         <div class="kpi blue"><span>Materias MEC</span><b>${cantMatOficial}</b><small>Planilla Oficial vinculada</small></div>
+        ${esPadre ? `<div class="kpi navy"><span>Aporte ACE</span><b>${aportesPagados}</b><small>Cuotas al día</small></div>` : ""}
       </div>
 
       <div class="card">
@@ -92,6 +141,7 @@ function renderVistaFamilia(sec) {
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary" onclick="seleccionarMenu('tareas')">✨ ${esPadre ? "Supervisar tareas (" + pendientes.length + " pend.)" : "Ver evaluaciones (" + pendientes.length + ")"}</button>
           <button class="btn btn-success" onclick="seleccionarMenu('notas')">📊 Boletín Planilla Oficial MEC</button>
+          ${esPadre ? `<button class="btn btn-amber" onclick="seleccionarMenu('aporte')">🤝 Ver Aporte ACE</button>` : ""}
           ${esPadre ? `<button class="btn btn-ghost" onclick="seleccionarMenu('mensajes')">✉️ Escribir al docente</button>` : ""}
         </div>
       </div>
@@ -379,10 +429,49 @@ function renderVistaFamilia(sec) {
   }
 
   if (sec === "aporte") {
+    const aportes = s.aporte || [];
+    const totalAbonado = aportes.reduce((acc, ap) => acc + (Number(ap.Monto_Gs) || 0), 0);
+    const ultimoReg = aportes.length > 0 ? aportes[aportes.length - 1] : { Estado_Aporte: "Pendiente" };
+    const mot = famInfoMotivacionAporte_(ultimoReg.Estado_Aporte);
+
     c.innerHTML = `
+      <div style="background:${mot.bg};border:1px solid ${mot.border};border-left:5px solid ${mot.accent};padding:14px 16px;border-radius:14px;color:${mot.color};margin-bottom:14px">
+        <div style="font-size:14.5px;font-weight:800;margin-bottom:4px">${mot.icono} ${mot.titulo}</div>
+        <div style="font-size:13px;line-height:1.5">${mot.texto}</div>
+        <div style="font-size:11px;opacity:.8;margin-top:6px">🔒 Consulta en modo solo lectura · Registrado por la Asociación de Cooperación Escolar (ACE)</div>
+      </div>
+
+      <div class="kpis" style="grid-template-columns:repeat(2,1fr)">
+        <div class="kpi green"><span>Total Aportado Registrado</span><b>${famFormatoGs_(totalAbonado)}</b><small>Comprobantes asentados en sistema</small></div>
+        <div class="kpi blue"><span>Estado Actual ACE</span><b>${mot.etiqueta}</b><small>${aportes.length} registro(s) en el año</small></div>
+      </div>
+
       <div class="card">
-        <div class="card-title">🤝 Estado de aporte voluntario (Solo lectura)</div>
-        ${s.aporte.map(ap => `<div class="list-item"><div style="flex:1"><b>${ap.ID_Apo.split("_")[1] || "Etapa"}</b></div><span class="pill ${ap.Estado_Aporte === 'Total' ? 'pill-green' : 'pill-amber'}">${ap.Estado_Aporte}</span></div>`).join("") || "<p style='color:var(--muted)'>Sin registros de aporte.</p>"}
+        <div class="card-title">📋 Historial de Aportes Voluntarios (ACE)</div>
+        <div class="table-wrap">
+          <table>
+            <tr>
+              <th>Concepto / Etapa</th>
+              <th>Fecha</th>
+              <th>Estado</th>
+              <th>Monto Abonado</th>
+              <th>Observación / N.º Recibo</th>
+            </tr>
+            ${aportes.slice().reverse().map(ap => {
+              const etapa = String(ap.ID_Apo || "").split("_").slice(1).join(" ") || "Aporte ACE";
+              const info = famInfoMotivacionAporte_(ap.Estado_Aporte);
+              return `
+                <tr>
+                  <td><b>${famEsc_(etapa)}</b></td>
+                  <td>${famFormatearFecha_(ap.Fecha)}</td>
+                  <td><span class="pill ${info.pillCls}">${famEsc_(ap.Estado_Aporte || info.etiqueta)}</span></td>
+                  <td><b>${famFormatoGs_(ap.Monto_Gs)}</b></td>
+                  <td>${famEsc_(ap.Observacion || "—")}</td>
+                </tr>
+              `;
+            }).join("") || `<tr><td colspan='5'>Aún no se registran entregas para este estudiante. ¡Gracias por acompañar la educación de su hijo/a!</td></tr>`}
+          </table>
+        </div>
       </div>
     `;
   }
@@ -429,9 +518,6 @@ async function famActualizarPlanillaNotas() {
   toast("✅ Boletín actualizado desde la planilla");
 }
 
-/**
- * Genera y abre la Libreta Oficial de Calificaciones lista para imprimir o guardar en PDF
- */
 function famImprimirLibretaPDF() {
   const s = APP.sesion;
   const al = s.alumno;
