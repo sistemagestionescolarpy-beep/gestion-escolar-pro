@@ -1,6 +1,6 @@
 /**
  * NÚCLEO SAAS MULTIESCUELA - PORTAL EDUCATIVO 360
- * Controlado centralmente por sistemagestionescolar.py@gmail.com
+ * Acceso directo por enlace (?escuela=ESC_0001) o llave institucional privada.
  */
 
 const API_MAESTRA_URL = "https://script.google.com/macros/s/AKfycbwiZgWfwVe1XDlxETayXG540qoCj7pyZSJjBnCjiiOd5BKi60cf_ttsrmgq7IvElfhI/exec";
@@ -14,7 +14,6 @@ window.APP = {
 };
 
 window.addEventListener("DOMContentLoaded", () => {
-  // Desregistra service workers viejos para evitar cachés atascadas
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.unregister()));
   }
@@ -25,12 +24,13 @@ window.addEventListener("DOMContentLoaded", () => {
   const idGuardado = localStorage.getItem("saas_id_escuela");
 
   if (idUrl) {
-    localStorage.setItem("saas_id_escuela", idUrl.toUpperCase());
-    cargarConfigEscuela(idUrl.toUpperCase());
+    const limpio = idUrl.trim().toUpperCase();
+    localStorage.setItem("saas_id_escuela", limpio);
+    cargarConfigEscuela(limpio);
   } else if (idGuardado) {
     cargarConfigEscuela(idGuardado);
   } else {
-    cargarSelectorEscuelas();
+    mostrarPantallaLlaveEscuela();
   }
 });
 
@@ -42,43 +42,21 @@ function mostrarPantalla(id) {
     });
 }
 
-async function cargarSelectorEscuelas() {
-  mostrarPantalla("screen-loading");
-  try {
-    const origen = encodeURIComponent(window.location.hostname);
-    const res = await fetch(`${API_MAESTRA_URL}?origin=${origen}`);
-    const data = await res.json();
-    if (data.status !== "ok") {
-      document.querySelector("#screen-loading h2").innerText = data.mensaje || "Acceso no autorizado.";
-      return;
-    }
-    const cont = document.getElementById("listaEscuelas");
-    cont.innerHTML = "";
-    if (!data.escuelas || data.escuelas.length === 0) {
-      cont.innerHTML = `<p style="color:var(--muted);font-size:13px">No hay instituciones activas disponibles en este momento.</p>`;
-    } else {
-      data.escuelas.forEach(esc => {
-        const div = document.createElement("div");
-        div.className = "school-item";
-        div.innerHTML = `
-          <img src="${esc.logo || LOGO_DEFAULT}" alt="Logo" />
-          <div style="flex:1">
-            <b style="font-size:14.5px;color:var(--navy)">${esc.nombre}</b><br/>
-            <span style="font-size:11.5px;color:var(--muted)">${esc.subtitulo || ""} ${esc.ciudad ? "• " + esc.ciudad : ""}</span>
-          </div>
-          <span class="pill pill-blue">Entrar →</span>
-        `;
-        div.onclick = () => {
-          localStorage.setItem("saas_id_escuela", esc.id);
-          cargarConfigEscuela(esc.id);
-        };
-        cont.appendChild(div);
-      });
-    }
-    mostrarPantalla("screen-selector");
-  } catch (e) {
-    document.querySelector("#screen-loading h2").innerText = "Error de conexión con el servidor maestro.";
+function mostrarPantallaLlaveEscuela() {
+  mostrarPantalla("screen-selector");
+  setTimeout(() => {
+    const inp = document.getElementById("inputCodigoEscuela");
+    if (inp) inp.focus();
+  }, 150);
+}
+
+function ingresarPorCodigoEscuela() {
+  const inp = document.getElementById("inputCodigoEscuela");
+  const codigo = (inp ? inp.value : "").trim().toUpperCase();
+  if (!codigo) {
+    return toast("⚠️ Escriba el código o llave de su institución.");
   }
+  cargarConfigEscuela(codigo);
 }
 
 async function cargarConfigEscuela(idEscuela) {
@@ -89,6 +67,7 @@ async function cargarConfigEscuela(idEscuela) {
     const data = await res.json();
 
     if (data.status === "bloqueado") {
+      localStorage.setItem("saas_id_escuela", data.escuela.id);
       aplicarBranding(data.escuela);
       document.getElementById("blockLogo").src = data.escuela.logo || LOGO_DEFAULT;
       document.getElementById("blockMensaje").innerText = data.mensaje;
@@ -98,15 +77,21 @@ async function cargarConfigEscuela(idEscuela) {
 
     if (data.status === "activo") {
       APP.escuela = data.escuela;
+      localStorage.setItem("saas_id_escuela", data.escuela.id);
+      // Fija ?escuela=ID en la URL para que al compartir o instalar la PWA quede vinculada directo
+      const nuevaUrl = `${window.location.pathname}?escuela=${encodeURIComponent(data.escuela.id)}`;
+      window.history.replaceState({}, document.title, nuevaUrl);
       aplicarBranding(APP.escuela);
       mostrarPantalla("screen-login");
       return;
     }
 
     localStorage.removeItem("saas_id_escuela");
-    cargarSelectorEscuelas();
+    toast("❌ " + (data.mensaje || "Código de institución no encontrado."));
+    mostrarPantallaLlaveEscuela();
   } catch (e) {
-    document.querySelector("#screen-loading h2").innerText = "No se pudo verificar la institución.";
+    toast("⚠️ Error de conexión con el servidor maestro.");
+    mostrarPantallaLlaveEscuela();
   }
 }
 
@@ -120,17 +105,16 @@ function aplicarBranding(esc) {
   document.getElementById("portadaLogo").src = logoSrc;
   document.getElementById("topLogo").src = logoSrc;
 
-  // Nombre corto para el título grande (ej: "PORTAL 360") y nombre completo abajo
-  document.getElementById("portadaTituloCorto").innerText = esc.id.replace("_", " ") + " · 360";
-  document.getElementById("portadaNombreInst").innerText = esc.nombre;
+  document.getElementById("portadaTituloCorto").innerText = (esc.id || "PORTAL").replace("_", " ") + " · 360";
+  document.getElementById("portadaNombreInst").innerText = esc.nombre || "INSTITUCIÓN EDUCATIVA";
   document.getElementById("portadaSubtitulo").innerText = esc.subtitulo || "Sistema Integral de Gestión Escolar";
   document.getElementById("portadaLema").innerText = esc.lema || "Conectando familias, fortaleciendo la educación.";
   document.getElementById("portadaCiudad").innerText = esc.ciudad || "PARAGUAY";
-  document.getElementById("footNombreEscuela").innerText = esc.nombre;
+  document.getElementById("footNombreEscuela").innerText = esc.nombre || "Portal Educativo 360";
 
-  document.getElementById("brandName").innerText = esc.nombre;
+  document.getElementById("brandName").innerText = esc.nombre || "Portal 360";
   document.getElementById("brandSub").innerText = esc.ciudad || "PORTAL EDUCATIVO 360";
-  document.title = esc.nombre + " — Portal 360";
+  document.title = (esc.nombre || "Portal") + " — Portal 360";
 }
 
 function cambiarEscuela() {
@@ -138,7 +122,9 @@ function cambiarEscuela() {
   window.history.replaceState({}, document.title, window.location.pathname);
   APP.escuela = null;
   APP.sesion = null;
-  cargarSelectorEscuelas();
+  const inp = document.getElementById("inputCodigoEscuela");
+  if (inp) inp.value = "";
+  mostrarPantallaLlaveEscuela();
 }
 
 function pickRole(r) {
@@ -208,7 +194,7 @@ function iniciarAppConRol(rol, data) {
   mostrarPantalla("screen-app");
   if (rol === "ADMIN") iniciarModuloDireccion(data);
   else if (rol === "DOCENTE") iniciarModuloDocente(data);
-  else iniciarModuloFamilia(rol, data);
+  else iniciarModuloFamilia(data);
 }
 
 async function recargarDatosApp() {
@@ -224,7 +210,7 @@ function logout() {
   toast("👋 Sesión cerrada");
 }
 
-// RENDERIZADO DE MENÚ LATERAL Y BARRA MÓVIL INFERIOR (ESTILO SAGRADO 360)
+// RENDERIZADO DE MENÚ LATERAL Y BARRA MÓVIL INFERIOR
 function construirNavegacion(items, callbackNavegar) {
   window._navCallback = callbackNavegar;
   window._navItems = items;

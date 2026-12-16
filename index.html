@@ -147,14 +147,6 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
 .toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#0F172A;color:white;padding:11px 16px;border-radius:999px;font-size:13px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,0.22);display:none;z-index:1200;max-width:92%;text-align:center}
 .modal-bg{position:fixed;inset:0;background:rgba(15,23,42,0.55);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:16px;z-index:1100}
 .modal{background:white;border-radius:16px;max-width:660px;width:100%;max-height:92vh;overflow:auto;padding:18px;border:1px solid var(--border);box-shadow:0 20px 50px rgba(0,0,0,0.25)}
-.quiz-card{border:2px solid var(--border);border-radius:14px;background:white;padding:14px;margin-bottom:12px}
-.opt{padding:11px 12px;border:2px solid var(--border);border-radius:10px;background:#F8FAFC;margin-bottom:8px;cursor:pointer;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600}
-.opt.selected{border-color:var(--blue);background:#EFF6FF}
-.opt.correct{border-color:#86EFAC;background:#DCFCE7}
-.opt.wrong{border-color:#FCA5A5;background:#FEE2E2}
-.school-item{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border);border-radius:12px;margin-bottom:10px;cursor:pointer;text-align:left;background:#fff}
-.school-item:hover{border-color:var(--blue);background:#EFF6FF}
-.school-item img{width:46px;height:46px;border-radius:10px;object-fit:contain}
 </style>
 </head>
 <body>
@@ -168,14 +160,23 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
   </div>
 </div>
 
-<!-- SELECTOR DE INSTITUCIÓN -->
+<!-- LLAVE DE ACCESO PRIVADA POR INSTITUCIÓN (SIN LISTADO PÚBLICO) -->
 <div id="screen-selector" class="pt-wrap" style="display:none">
   <div class="pt-card">
+    <div style="width:68px;height:68px;border-radius:20px;background:#EFF6FF;color:var(--navy);display:flex;align-items:center;justify-content:center;font-size:34px;margin:0 auto 10px;border:1px solid #BFDBFE">🔑</div>
     <div class="pt-title" style="font-size:22px">PORTAL EDUCATIVO 360</div>
-    <div class="pt-tagline">RED DE INSTITUCIONES CONECTADAS</div>
+    <div class="pt-tagline">ACCESO INSTITUCIONAL PRIVADO</div>
     <div class="pt-rule"></div>
-    <p style="font-size:13px;color:var(--muted);margin-bottom:14px">Seleccione su escuela o colegio para ingresar:</p>
-    <div id="listaEscuelas"></div>
+    <p style="font-size:13px;color:#334155;margin-bottom:14px;line-height:1.5">
+      Ingrese el <b>Código / Llave de su Institución</b> (o abra el enlace directo enviado por la dirección de su escuela):
+    </p>
+    <div class="pt-form" style="text-align:center">
+      <input id="inputCodigoEscuela" class="input" placeholder="Ej: ESC_0001" style="text-transform:uppercase;text-align:center;font-weight:800;letter-spacing:1.5px;font-size:16px;margin-bottom:10px" onkeypress="if(event.key==='Enter') ingresarPorCodigoEscuela()">
+      <button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px;font-size:14.5px" onclick="ingresarPorCodigoEscuela()">Ingresar al Portal Institucional →</button>
+    </div>
+    <p style="font-size:11.5px;color:var(--muted);margin-top:12px">
+      🔒 El código quedará guardado en este dispositivo para próximos ingresos.
+    </p>
   </div>
 </div>
 
@@ -185,7 +186,7 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
     <img id="blockLogo" class="pt-logo" src="" alt="Escudo">
     <h2 style="color:#DC2626;font-size:21px;margin:8px 0">Servicio Temporalmente Suspendido</h2>
     <p id="blockMensaje" style="font-size:13.5px;color:#334155;line-height:1.5;margin-bottom:16px"></p>
-    <button class="btn btn-ghost" onclick="cambiarEscuela()">← Volver al selector de instituciones</button>
+    <button class="btn btn-ghost" onclick="cambiarEscuela()">🔑 Ingresar otro código de institución</button>
   </div>
 </div>
 
@@ -259,12 +260,12 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
     </div>
 
     <div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-      <button class="btn btn-ghost" style="font-size:11.5px;padding:7px 12px" onclick="cambiarEscuela()">🏫 Cambiar de institución</button>
+      <button class="btn btn-ghost" style="font-size:11.5px;padding:7px 12px" onclick="cambiarEscuela()">🔑 Cambiar código de institución</button>
     </div>
 
     <div class="pt-foot">
       <b id="footNombreEscuela">Portal Educativo 360</b> · uso oficial institucional<br>
-      Funciona en celular y computadora · <span class="pt-ver">SaaS Multiescuela v3.0</span>
+      Funciona en celular y computadora · <span class="pt-ver">SaaS Multiescuela v3.1</span>
     </div>
   </div>
 </div>
