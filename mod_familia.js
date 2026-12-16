@@ -1,7 +1,6 @@
 /**
  * PORTAL ESTUDIANTES Y FAMILIAS (mod_familia.js / mod_estudiante.js) - ARCHIVO COMPLETO
- * - En "Mis notas / Calificaciones" muestra únicamente:
- *   Área o Materia | Calificación | Puntaje Acumulado Total (sin desglose columna por columna)
+ * - Muestra las columnas B (Materia), C (Calif.) y D-E-F-G-H-I de la Planilla Oficial MEC
  * - Estudiante: resuelve evaluaciones interactivas (6 tipos) y sube fotos de cuaderno
  * - Padre / Encargado: modo SOLO LECTURA en tareas, notas, asistencia, uniforme y aporte
  */
@@ -268,6 +267,10 @@ function renderVistaFamilia(sec) {
 
   if (sec === "notas") {
     const mec = s.notasOficialesMEC || null;
+    const h = (mec && Array.isArray(mec.headers) && mec.headers.length >= 8)
+      ? mec.headers
+      : ["Área o Materia", "Calif.", "CAP 70% PC", "PROY 30% PC", "CAPACIDADES PT", "PROYECTOS PT", "CAP. Y PROY. PT", "Col. I"];
+
     const bloqueOficialMEC = (mec && mec.vinculado) ? `
       <div class="card" style="border-top:4px solid var(--navy)">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
@@ -281,25 +284,31 @@ function renderVistaFamilia(sec) {
         <div class="table-wrap">
           <table>
             <tr>
-              <th>Área o Materia</th>
-              <th style="text-align:center;width:120px">Calificación</th>
-              <th style="text-align:center;width:160px">Puntaje Acumulado</th>
+              <th>${famEsc_(h[0])}</th>
+              <th style="text-align:center;background:#1E3A8A">${famEsc_(h[1])}</th>
+              <th style="text-align:center">${famEsc_(h[2])}</th>
+              <th style="text-align:center">${famEsc_(h[3])}</th>
+              <th style="text-align:center">${famEsc_(h[4])}</th>
+              <th style="text-align:center">${famEsc_(h[5])}</th>
+              <th style="text-align:center">${famEsc_(h[6])}</th>
+              <th style="text-align:center">${famEsc_(h[7])}</th>
             </tr>
             ${(mec.materias || []).map(m => {
-              const notaNum = Number(m.calificacion);
+              const notaNum = Number(m.colC);
               const pillCalif = !isNaN(notaNum) ? (notaNum >= 2 ? "pill-green" : "pill-red") : "pill-amber";
               return `
                 <tr>
                   <td><b>${famEsc_(m.materia)}</b></td>
-                  <td style="text-align:center">
-                    <span class="pill ${pillCalif}" style="font-size:14px;font-weight:800;padding:5px 14px">${famEsc_(m.calificacion || "—")}</span>
-                  </td>
-                  <td style="text-align:center">
-                    <span class="pill pill-blue" style="font-size:13px;font-weight:800;padding:5px 12px">${famEsc_(m.totalGeneral || "0")} pts</span>
-                  </td>
+                  <td style="text-align:center"><span class="pill ${pillCalif}" style="font-size:13.5px;font-weight:800">${famEsc_(m.colC || "—")}</span></td>
+                  <td style="text-align:center;font-weight:600">${famEsc_(m.colD || "0")}</td>
+                  <td style="text-align:center;font-weight:600">${famEsc_(m.colE || "0")}</td>
+                  <td style="text-align:center">${famEsc_(m.colF || "0")}</td>
+                  <td style="text-align:center">${famEsc_(m.colG || "0")}</td>
+                  <td style="text-align:center;font-weight:800;color:var(--navy)">${famEsc_(m.colH || "0")}</td>
+                  <td style="text-align:center">${famEsc_(m.colI || "—")}</td>
                 </tr>
               `;
-            }).join("") || `<tr><td colspan='3'>No se encontraron datos para la cédula <b>${famEsc_(al.CI_Alumno)}</b> en la planilla oficial.</td></tr>`}
+            }).join("") || `<tr><td colspan='8'>No se encontraron datos para la cédula <b>${famEsc_(al.CI_Alumno)}</b> en la hoja de consulta.</td></tr>`}
           </table>
         </div>
 
