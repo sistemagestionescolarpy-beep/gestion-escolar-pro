@@ -266,8 +266,8 @@ function renderVistaFamilia(sec) {
   }
 
   if (sec === "notas") {
-    const mec = s.notasOficialesMEC || { vinculado: false, materias: [] };
-    const bloqueOficialMEC = mec.vinculado ? `
+    const mec = s.notasOficialesMEC || null;
+    const bloqueOficialMEC = (mec && mec.vinculado) ? `
       <div class="card" style="border-top:4px solid var(--navy)">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
           <div>
@@ -285,7 +285,7 @@ function renderVistaFamilia(sec) {
               <th>Total</th>
               <th>Calif.</th>
             </tr>
-            ${mec.materias.map(m => {
+            ${(mec.materias || []).map(m => {
               const badges = (m.detalles || []).filter(d => d.logrado !== "—" || d.maximo !== "—").map(d =>
                 `<span class="pill pill-gray" style="margin:2px;display:inline-block">${famEsc_(d.casilla)}: <b>${famEsc_(d.logrado)}</b>/${famEsc_(d.maximo)}</span>`
               ).join("");
@@ -297,14 +297,18 @@ function renderVistaFamilia(sec) {
                   <td><span class="pill ${Number(m.notaFinal) >= 2 ? 'pill-green' : 'pill-amber'}" style="font-size:13px">${famEsc_(m.notaFinal)}</span></td>
                 </tr>
               `;
-            }).join("") || "<tr><td colspan='4'>No se encontraron hojas de asignaturas en la planilla oficial.</td></tr>"}
+            }).join("") || `<tr><td colspan='4'>La cédula <b>${famEsc_(al.CI_Alumno)}</b> no figura en la columna C de las hojas de materias de esta planilla.</td></tr>`}
           </table>
         </div>
       </div>
     ` : `
       <div class="card" style="background:#FFFBEB;border-color:#FDE68A">
         <div class="card-title" style="color:#92400E">🏛️ Planilla Oficial del MEC</div>
-        <p style="font-size:13px;color:#78350F;margin:0">Dirección aún no ha vinculado la planilla oficial de Google Sheets para este curso.</p>
+        <p style="font-size:13px;color:#78350F;margin:0">
+          ${mec && mec.error
+            ? "Detalle técnico de conexión: <b>" + famEsc_(mec.error) + "</b>"
+            : "Aún no se recibió respuesta de la Planilla Oficial. Verifique que la versión de CoreMotor360 esté actualizada."}
+        </p>
       </div>
     `;
 
