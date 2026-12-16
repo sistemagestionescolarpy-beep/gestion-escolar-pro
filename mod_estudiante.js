@@ -1,6 +1,7 @@
 /**
  * PORTAL ESTUDIANTES Y FAMILIAS (mod_familia.js / mod_estudiante.js) - ARCHIVO COMPLETO
- * - Vinculación directa con la Planilla Oficial del MEC en "Mis notas / Calificaciones"
+ * - En "Mis notas / Calificaciones" muestra únicamente:
+ *   Área o Materia | Calificación | Puntaje Acumulado Total (sin desglose columna por columna)
  * - Estudiante: resuelve evaluaciones interactivas (6 tipos) y sube fotos de cuaderno
  * - Padre / Encargado: modo SOLO LECTURA en tareas, notas, asistencia, uniforme y aporte
  */
@@ -269,46 +270,54 @@ function renderVistaFamilia(sec) {
     const mec = s.notasOficialesMEC || null;
     const bloqueOficialMEC = (mec && mec.vinculado) ? `
       <div class="card" style="border-top:4px solid var(--navy)">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
           <div>
-            <div class="card-title">🏛️ Planilla Oficial del MEC — Boletín de Proceso</div>
-            <div class="card-sub" style="margin:0">Sincronizado directamente desde: <b>${famEsc_(mec.nombrePlanilla || "Planilla Oficial de Grado")}</b></div>
+            <div class="card-title">🏛️ Boletín Oficial — Planilla del MEC</div>
+            <div class="card-sub" style="margin:0">Planilla: <b>${famEsc_(mec.nombrePlanilla || "Planilla Oficial de Grado")}</b></div>
           </div>
-          <span class="pill pill-green">✅ Vinculada</span>
+          <button class="btn btn-primary" onclick="famActualizarPlanillaNotas()">🔄 Actualizar desde la planilla</button>
         </div>
 
         <div class="table-wrap">
           <table>
             <tr>
-              <th>Asignatura / Área</th>
-              <th>Detalle de Puntajes (ACT / PROY)</th>
-              <th>Total</th>
-              <th>Calif.</th>
+              <th>Área o Materia</th>
+              <th style="text-align:center;width:120px">Calificación</th>
+              <th style="text-align:center;width:160px">Puntaje Acumulado</th>
             </tr>
             ${(mec.materias || []).map(m => {
-              const badges = (m.detalles || []).filter(d => d.logrado !== "—" || d.maximo !== "—").map(d =>
-                `<span class="pill pill-gray" style="margin:2px;display:inline-block">${famEsc_(d.casilla)}: <b>${famEsc_(d.logrado)}</b>/${famEsc_(d.maximo)}</span>`
-              ).join("");
+              const notaNum = Number(m.calificacion);
+              const pillCalif = !isNaN(notaNum) ? (notaNum >= 2 ? "pill-green" : "pill-red") : "pill-amber";
               return `
                 <tr>
                   <td><b>${famEsc_(m.materia)}</b></td>
-                  <td>${badges || "<small style='color:var(--muted)'>Sin puntajes volcados aún</small>"}</td>
-                  <td><span class="pill pill-blue">${famEsc_(m.totalAcumulado)} pts</span></td>
-                  <td><span class="pill ${Number(m.notaFinal) >= 2 ? 'pill-green' : 'pill-amber'}" style="font-size:13px">${famEsc_(m.notaFinal)}</span></td>
+                  <td style="text-align:center">
+                    <span class="pill ${pillCalif}" style="font-size:14px;font-weight:800;padding:5px 14px">${famEsc_(m.calificacion || "—")}</span>
+                  </td>
+                  <td style="text-align:center">
+                    <span class="pill pill-blue" style="font-size:13px;font-weight:800;padding:5px 12px">${famEsc_(m.totalGeneral || "0")} pts</span>
+                  </td>
                 </tr>
               `;
-            }).join("") || `<tr><td colspan='4'>La cédula <b>${famEsc_(al.CI_Alumno)}</b> no figura en la columna C de las hojas de materias de esta planilla.</td></tr>`}
+            }).join("") || `<tr><td colspan='3'>No se encontraron datos para la cédula <b>${famEsc_(al.CI_Alumno)}</b> en la planilla oficial.</td></tr>`}
           </table>
         </div>
+
+        ${mec.observacion ? `
+          <div style="margin-top:10px;background:#F8FAFC;border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12.5px">
+            <b>Observación:</b> ${famEsc_(mec.observacion)}
+          </div>
+        ` : ""}
       </div>
     ` : `
       <div class="card" style="background:#FFFBEB;border-color:#FDE68A">
         <div class="card-title" style="color:#92400E">🏛️ Planilla Oficial del MEC</div>
-        <p style="font-size:13px;color:#78350F;margin:0">
+        <p style="font-size:13px;color:#78350F;margin:0 0 10px 0">
           ${mec && mec.error
             ? "Detalle técnico de conexión: <b>" + famEsc_(mec.error) + "</b>"
-            : "Aún no se recibió respuesta de la Planilla Oficial. Verifique que la versión de CoreMotor360 esté actualizada."}
+            : "Aún no se recibió respuesta de la Planilla Oficial."}
         </p>
+        <button class="btn btn-primary" onclick="famActualizarPlanillaNotas()">🔄 Actualizar desde la planilla</button>
       </div>
     `;
 
@@ -400,6 +409,13 @@ function renderVistaFamilia(sec) {
       </div>
     `;
   }
+}
+
+async function famActualizarPlanillaNotas() {
+  toast("⏳ Actualizando notas desde la Planilla Oficial del MEC...");
+  await recargarDatosApp();
+  renderVistaFamilia("notas");
+  toast("✅ Boletín actualizado desde la planilla");
 }
 
 function famRenderPreguntaCard_(idTar, p, idx) {
