@@ -1,7 +1,7 @@
 /**
  * PORTAL DIRECCIÓN (ADMIN) - ARCHIVO COMPLETO
- * Incluye vinculación universal con Planillas Oficiales de todos los ciclos/niveles
- * y validación preventiva de enlaces de Google Sheets.
+ * Incluye vinculación universal con Planillas Oficiales de todos los ciclos/niveles,
+ * validación preventiva de enlaces de Google Sheets y gestión de Aporte ACE (Cooperadora).
  */
 
 function iniciarModuloDireccion(data) {
@@ -10,6 +10,7 @@ function iniciarModuloDireccion(data) {
     { id: "cursos", ic: "📚", label: "Cursos y planillas", sub: "Vincular Google Sheets" },
     { id: "docentes", ic: "👩‍🏫", label: "Docentes", sub: "Plantel y cátedras" },
     { id: "alumnos", ic: "👥", label: "Alumnos", sub: "Padrón / exportar" },
+    { id: "aporte", ic: "🤝", label: "Aporte ACE", sub: "Cobro y control" },
     { id: "movimientos", ic: "🎓", label: "Movimientos", sub: "Altas y bajas" },
     { id: "comDoc", ic: "📢", label: "Comunicados docentes", sub: "Con acuse de lectura" },
     { id: "comFam", ic: "👨‍👩‍👧", label: "Avisos a familias", sub: "Comunicados generales" },
@@ -148,6 +149,53 @@ function renderVistaDireccion(sec) {
     dirFiltrarTablaAl();
   }
 
+  if (sec === "aporte") {
+    const gradosSet = [...new Set(activos.map(a => a.Grado_Curso))].filter(Boolean);
+    const hoy = new Date().toISOString().split("T")[0];
+
+    c.innerHTML = `
+      <div class="card" style="border-top:4px solid var(--green)">
+        <div class="card-title">🤝 Gestión de Aporte Voluntario (ACE / Cooperadora)</div>
+        <div class="card-sub">Registre o actualice los aportes por curso y etapa. Los padres/encargados verán su estado en modo <b>solo lectura</b> con mensajes motivadores.</div>
+
+        <div class="grid2" style="margin-bottom:8px">
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Grado / Curso</label>
+            <select id="apGrado" class="select" onchange="dirRenderTablaAporte()">
+              <option value="TODOS">Todos los Grados/Cursos</option>
+              ${gradosSet.map(g => `<option value="${g}">${g}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Turno</label>
+            <select id="apTurno" class="select" onchange="dirRenderTablaAporte()">
+              <option value="TODOS">Todos los Turnos</option>
+              ${APP.escuela.turnos.map(t => `<option value="${t}">${t}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Concepto / Etapa</label>
+            <input id="apEtapa" class="input" value="Cuota Anual ACE ${new Date().getFullYear()}" placeholder="Ej: 1.ª Etapa / Cuota Anual ACE">
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Fecha de registro</label>
+            <input id="apFecha" type="date" class="input" value="${hoy}">
+          </div>
+        </div>
+
+        <input id="apBuscar" class="input" placeholder="🔍 Filtrar estudiante por nombre o cédula..." onkeyup="dirRenderTablaAporte()" style="margin-bottom:10px">
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button class="btn btn-success" onclick="dirGuardarAportesCurso()">💾 Guardar aportes en REGISTRO_APORTE</button>
+          <button class="btn btn-ghost" onclick="dirExportarAporteCSV()">📥 Exportar planilla (CSV/Excel)</button>
+        </div>
+
+        <div id="dirTablaAporteWrap" class="table-wrap"></div>
+      </div>
+    `;
+    dirRenderTablaAporte();
+  }
+
   if (sec === "movimientos") {
     c.innerHTML = `
       <div class="card">
@@ -267,6 +315,123 @@ function renderVistaDireccion(sec) {
   }
 }
 
+/* ============================================================================
+ * FUNCIONES DE APORTE VOLUNTARIO ACE (COOPERADORA)
+ * ========================================================================== */
+function dirObtenerAlumnosFiltradosAporte_() {
+  const g = document.getElementById("apGrado")?.value || "TODOS";
+  const t = document.getElementById("apTurno")?.value || "TODOS";
+  const q = (document.getElementById("apBuscar")?.value || "").toLowerCase().trim();
+  const activos = (APP.sesion.adminData.alumnos || []).filter(a => String(a.Estado).toUpperCase() === "ACTIVO");
+
+  return activos.filter(a => {
+    const okG = (g === "TODOS" || a.Grado_Curso === g);
+    const okT = (t === "TODOS" || a.Turno === t);
+    const okQ = (!q || String(a.Apellidos_Nombres).toLowerCase().includes(q) || String(a.CI_Alumno).includes(q));
+    return okG && okT && okQ;
+  });
+}
+
+function dirRenderTablaAporte() {
+  const wrap = document.getElementById("dirTablaAporteWrap");
+  if (!wrap) return;
+  const lista = dirObtenerAlumnosFiltradosAporte_();
+
+  wrap.innerHTML = `
+    <table>
+      <tr>
+        <th>Estudiante (C.I.)</th>
+        <th>Curso / Turno</th>
+        <th style="width:155px">Estado ACE</th>
+        <th style="width:130px">Monto (Gs.)</th>
+        <th>Observación / N.º Recibo</th>
+      </tr>
+      ${lista.map(a => `
+        <tr data-ci="${a.CI_Alumno}" data-grado="${a.Grado_Curso}" data-seccion="${a.Seccion}" data-turno="${a.Turno}">
+          <td><b>${a.Apellidos_Nombres}</b><br><small style="color:var(--muted)">CI: ${a.CI_Alumno}</small></td>
+          <td>${a.Grado_Curso} "${a.Seccion}"<br><small style="color:var(--muted)">${a.Turno}</small></td>
+          <td>
+            <select id="apEst_${a.CI_Alumno}" class="select" style="padding:7px 8px;font-size:12.5px">
+              <option value="">-- Sin cambio --</option>
+              <option value="Pago Total">Pago Total</option>
+              <option value="Pago Parcial">Pago Parcial</option>
+              <option value="Pendiente">Pendiente</option>
+            </select>
+          </td>
+          <td>
+            <input id="apMonto_${a.CI_Alumno}" type="number" min="0" step="1000" class="input" placeholder="0" style="padding:7px 8px;font-size:12.5px">
+          </td>
+          <td>
+            <input id="apObs_${a.CI_Alumno}" class="input" placeholder="Ej: Recibo N.º 125" style="padding:7px 8px;font-size:12.5px">
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="5">No hay estudiantes que coincidan con el filtro seleccionado.</td></tr>`}
+    </table>
+    <div style="padding:8px 10px;font-size:11.5px;color:var(--muted);background:#F8FAFC">
+      Solo se guardarán en la hoja <b>REGISTRO_APORTE</b> las filas donde seleccione un estado (<b>Pago Total</b>, <b>Pago Parcial</b> o <b>Pendiente</b>).
+    </div>
+  `;
+}
+
+async function dirGuardarAportesCurso() {
+  const etapa = (document.getElementById("apEtapa")?.value || "").trim() || ("ACE_" + new Date().getFullYear());
+  const fecha = document.getElementById("apFecha")?.value || new Date().toISOString().split("T")[0];
+  const filasDom = document.querySelectorAll("#dirTablaAporteWrap tr[data-ci]");
+  const registros = [];
+
+  filasDom.forEach(tr => {
+    const ci = tr.dataset.ci;
+    const estado = document.getElementById(`apEst_${ci}`)?.value || "";
+    if (!estado) return;
+    const monto = Number(document.getElementById(`apMonto_${ci}`)?.value || 0);
+    const observacion = (document.getElementById(`apObs_${ci}`)?.value || "").trim();
+
+    registros.push({
+      ci_alumno: ci,
+      etapa,
+      fecha,
+      grado: tr.dataset.grado,
+      seccion: tr.dataset.seccion,
+      turno: tr.dataset.turno,
+      estado,
+      monto,
+      observacion
+    });
+  });
+
+  if (registros.length === 0) {
+    return toast("⚠️ Seleccione al menos un estado (Pago Total, Pago Parcial o Pendiente) antes de guardar.");
+  }
+
+  toast(`⏳ Guardando ${registros.length} registro(s) de Aporte ACE...`);
+  const res = await apiPostEscuela({ action: "guardarAporte", registros });
+  if (res.status === "ok") {
+    toast(`✅ ${registros.length} aporte(s) ACE guardados en REGISTRO_APORTE`);
+    dirRenderTablaAporte();
+  } else {
+    toast("❌ " + (res.mensaje || "No se pudo guardar los aportes."));
+  }
+}
+
+function dirExportarAporteCSV() {
+  const etapa = (document.getElementById("apEtapa")?.value || "ACE").trim();
+  const fecha = document.getElementById("apFecha")?.value || new Date().toISOString().split("T")[0];
+  const lista = dirObtenerAlumnosFiltradosAporte_();
+  const filas = [["Fecha", "Etapa_Concepto", "CI_Alumno", "Apellidos_Nombres", "Grado_Curso", "Seccion", "Turno", "Estado_Aporte", "Monto_Gs", "Observacion"]];
+
+  lista.forEach(a => {
+    const estado = document.getElementById(`apEst_${a.CI_Alumno}`)?.value || "";
+    const monto = document.getElementById(`apMonto_${a.CI_Alumno}`)?.value || 0;
+    const obs = document.getElementById(`apObs_${a.CI_Alumno}`)?.value || "";
+    filas.push([fecha, etapa, a.CI_Alumno, a.Apellidos_Nombres, a.Grado_Curso, a.Seccion, a.Turno, estado, monto, obs]);
+  });
+
+  descargarExcelCSV(`Aporte_ACE_${APP.escuela.id}_${fecha}.csv`, filas);
+}
+
+/* ============================================================================
+ * RESTO DE FUNCIONES DE DIRECCIÓN
+ * ========================================================================== */
 async function dirVincularPlanillaGrado() {
   const nivel = document.getElementById("pgNivel").value;
   const grado = document.getElementById("pgGrado").value.trim();
