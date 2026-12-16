@@ -1,6 +1,7 @@
 /**
  * PORTAL ESTUDIANTES Y FAMILIAS (mod_familia.js / mod_estudiante.js) - ARCHIVO COMPLETO
- * - Muestra las columnas B (Materia), C (Calif.) y D-E-F-G-H-I de la Planilla Oficial MEC
+ * - Muestra exactamente las columnas B a H de la Planilla Oficial MEC (sin Col I)
+ * - Incluye botón "🖨️ Imprimir Libreta (PDF)" con formato institucional oficial
  * - Estudiante: resuelve evaluaciones interactivas (6 tipos) y sube fotos de cuaderno
  * - Padre / Encargado: modo SOLO LECTURA en tareas, notas, asistencia, uniforme y aporte
  */
@@ -267,9 +268,9 @@ function renderVistaFamilia(sec) {
 
   if (sec === "notas") {
     const mec = s.notasOficialesMEC || null;
-    const h = (mec && Array.isArray(mec.headers) && mec.headers.length >= 8)
+    const h = (mec && Array.isArray(mec.headers) && mec.headers.length >= 7)
       ? mec.headers
-      : ["Área o Materia", "Calif.", "CAP 70% PC", "PROY 30% PC", "CAPACIDADES PT", "PROYECTOS PT", "CAP. Y PROY. PT", "Col. I"];
+      : ["Área o Materia", "Calificaciones", "Capacidades 70% PC", "Proyectos 30% PC", "Capacidades PT", "Proyectos PT", "Capacidades y Proyectos PT"];
 
     const bloqueOficialMEC = (mec && mec.vinculado) ? `
       <div class="card" style="border-top:4px solid var(--navy)">
@@ -278,7 +279,10 @@ function renderVistaFamilia(sec) {
             <div class="card-title">🏛️ Boletín Oficial — Planilla del MEC</div>
             <div class="card-sub" style="margin:0">Planilla: <b>${famEsc_(mec.nombrePlanilla || "Planilla Oficial de Grado")}</b></div>
           </div>
-          <button class="btn btn-primary" onclick="famActualizarPlanillaNotas()">🔄 Actualizar desde la planilla</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary" onclick="famActualizarPlanillaNotas()">🔄 Actualizar desde la planilla</button>
+            <button class="btn btn-success" onclick="famImprimirLibretaPDF()">🖨️ Imprimir Libreta (PDF)</button>
+          </div>
         </div>
 
         <div class="table-wrap">
@@ -291,7 +295,6 @@ function renderVistaFamilia(sec) {
               <th style="text-align:center">${famEsc_(h[4])}</th>
               <th style="text-align:center">${famEsc_(h[5])}</th>
               <th style="text-align:center">${famEsc_(h[6])}</th>
-              <th style="text-align:center">${famEsc_(h[7])}</th>
             </tr>
             ${(mec.materias || []).map(m => {
               const notaNum = Number(m.colC);
@@ -305,10 +308,9 @@ function renderVistaFamilia(sec) {
                   <td style="text-align:center">${famEsc_(m.colF || "0")}</td>
                   <td style="text-align:center">${famEsc_(m.colG || "0")}</td>
                   <td style="text-align:center;font-weight:800;color:var(--navy)">${famEsc_(m.colH || "0")}</td>
-                  <td style="text-align:center">${famEsc_(m.colI || "—")}</td>
                 </tr>
               `;
-            }).join("") || `<tr><td colspan='8'>No se encontraron datos para la cédula <b>${famEsc_(al.CI_Alumno)}</b> en la hoja de consulta.</td></tr>`}
+            }).join("") || `<tr><td colspan='7'>No se encontraron datos para la cédula <b>${famEsc_(al.CI_Alumno)}</b> en la hoja de consulta.</td></tr>`}
           </table>
         </div>
 
@@ -425,6 +427,129 @@ async function famActualizarPlanillaNotas() {
   await recargarDatosApp();
   renderVistaFamilia("notas");
   toast("✅ Boletín actualizado desde la planilla");
+}
+
+/**
+ * Genera y abre la Libreta Oficial de Calificaciones lista para imprimir o guardar en PDF
+ */
+function famImprimirLibretaPDF() {
+  const s = APP.sesion;
+  const al = s.alumno;
+  const mec = s.notasOficialesMEC || {};
+  const materias = mec.materias || [];
+  const h = (Array.isArray(mec.headers) && mec.headers.length >= 7)
+    ? mec.headers
+    : ["Área o Materia", "Calificación", "Capacidades 70% PC", "Proyectos 30% PC", "Capacidades PT", "Proyectos PT", "Capacidades y Proyectos PT"];
+
+  if (!materias.length) {
+    return toast("⚠️ No hay calificaciones cargadas para imprimir.");
+  }
+
+  const fechaHoy = new Date().toLocaleDateString("es-PY", { day: "2-digit", month: "2-digit", year: "numeric" });
+  const win = window.open("", "_blank", "width=900,height=720");
+  if (!win) {
+    return toast("⚠️ Permita las ventanas emergentes en su navegador para imprimir la libreta.");
+  }
+
+  const filasHTML = materias.map((m, idx) => `
+    <tr style="background:${idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC'}">
+      <td style="text-align:left;font-weight:700;padding:8px 10px;border:1px solid #94A3B8">${famEsc_(m.materia)}</td>
+      <td style="text-align:center;font-weight:800;font-size:14px;padding:8px;border:1px solid #94A3B8;background:#FEF9C3">${famEsc_(m.colC || "—")}</td>
+      <td style="text-align:center;padding:8px;border:1px solid #94A3B8">${famEsc_(m.colD || "0")}</td>
+      <td style="text-align:center;padding:8px;border:1px solid #94A3B8">${famEsc_(m.colE || "0")}</td>
+      <td style="text-align:center;padding:8px;border:1px solid #94A3B8">${famEsc_(m.colF || "0")}</td>
+      <td style="text-align:center;padding:8px;border:1px solid #94A3B8">${famEsc_(m.colG || "0")}</td>
+      <td style="text-align:center;font-weight:700;padding:8px;border:1px solid #94A3B8">${famEsc_(m.colH || "0")}</td>
+    </tr>
+  `).join("");
+
+  win.document.write(`
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8">
+      <title>Libreta de Calificaciones — ${famEsc_(al.Apellidos_Nombres)}</title>
+      <style>
+        body { font-family: Arial, Helvetica, sans-serif; color: #0F172A; margin: 24px; }
+        .header { text-align: center; border-bottom: 2px solid #0F2A54; padding-bottom: 12px; margin-bottom: 16px; }
+        .header h2 { margin: 0; font-size: 16px; color: #0F2A54; text-transform: uppercase; letter-spacing: 0.5px; }
+        .header h1 { margin: 4px 0; font-size: 20px; color: #0F172A; }
+        .header p { margin: 2px 0; font-size: 12px; color: #475569; }
+        .datos { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 12.5px; }
+        .datos td { padding: 6px 10px; border: 1px solid #CBD5E1; }
+        .notas { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .notas th { background: #0F2A54; color: #FFFFFF; padding: 8px 6px; border: 1px solid #0F2A54; font-size: 11px; text-transform: uppercase; }
+        .obs { margin-top: 14px; padding: 10px; border: 1px solid #94A3B8; font-size: 12px; min-height: 36px; }
+        .firmas { display: flex; justify-content: space-between; margin-top: 56px; padding: 0 30px; font-size: 12px; text-align: center; }
+        .firma-box { width: 220px; border-top: 1px solid #334155; padding-top: 6px; }
+        .escala { margin-top: 18px; font-size: 10.5px; color: #475569; border-top: 1px dashed #CBD5E1; padding-top: 8px; }
+        @media print {
+          @page { size: A4 portrait; margin: 14mm; }
+          .no-print { display: none !important; }
+        }
+      </style>
+    </head>
+    <body>
+      <div class="no-print" style="text-align:right;margin-bottom:12px">
+        <button onclick="window.print()" style="background:#059669;color:#fff;border:none;padding:10px 18px;border-radius:8px;font-weight:bold;cursor:pointer;font-size:13px">🖨️ Guardar como PDF / Imprimir ahora</button>
+      </div>
+
+      <div class="header">
+        <h2>Ministerio de Educación y Ciencias — República del Paraguay</h2>
+        <h1>${famEsc_(APP.escuela.nombre)}</h1>
+        <p>${famEsc_(APP.escuela.ciudad || "Katueté — Paraguay")} · <b>LIBRETA OFICIAL DE CALIFICACIONES</b></p>
+      </div>
+
+      <table class="datos">
+        <tr>
+          <td style="width:65%"><b>Estudiante:</b> ${famEsc_(al.Apellidos_Nombres)}</td>
+          <td style="width:35%"><b>C.I. N.º:</b> ${famEsc_(al.CI_Alumno)}</td>
+        </tr>
+        <tr>
+          <td><b>Grado / Curso:</b> ${famEsc_(al.Grado_Curso)} "${famEsc_(al.Seccion)}" — Turno ${famEsc_(al.Turno)}</td>
+          <td><b>Fecha de emisión:</b> ${fechaHoy}</td>
+        </tr>
+      </table>
+
+      <table class="notas">
+        <thead>
+          <tr>
+            <th style="text-align:left">${famEsc_(h[0])}</th>
+            <th>${famEsc_(h[1])}</th>
+            <th>${famEsc_(h[2])}</th>
+            <th>${famEsc_(h[3])}</th>
+            <th>${famEsc_(h[4])}</th>
+            <th>${famEsc_(h[5])}</th>
+            <th>${famEsc_(h[6])}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filasHTML}
+        </tbody>
+      </table>
+
+      <div class="obs">
+        <b>Observaciones:</b> ${famEsc_(mec.observacion || "Sin observaciones.")}
+      </div>
+
+      <div class="firmas">
+        <div class="firma-box">Firma del / de la Docente</div>
+        <div class="firma-box">Sello Institucional</div>
+        <div class="firma-box">Dirección</div>
+      </div>
+
+      <div class="escala">
+        <b>Escala de Calificaciones MEC:</b> 1 (Insuficiente) · 2 (Aceptable) · 3 (Bueno) · 4 (Muy Bueno) · 5 (Excelente).
+        Documento emitido desde el Sistema de Gestión Escolar · ${famEsc_(mec.nombrePlanilla || "")}.
+      </div>
+
+      <script>
+        window.onload = function() { setTimeout(function() { window.print(); }, 300); };
+      </script>
+    </body>
+    </html>
+  `);
+  win.document.close();
 }
 
 function famRenderPreguntaCard_(idTar, p, idx) {
