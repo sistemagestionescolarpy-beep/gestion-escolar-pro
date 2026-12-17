@@ -144,17 +144,20 @@ async function loginRol(rol) {
   }
 
   let url = "";
+  let ciIngresado = "";
   const token = encodeURIComponent(APP.escuela.token || "");
 
   if (rol === "DOCENTE" || rol === "ADMIN") {
     const ci = document.getElementById(rol === "ADMIN" ? "dirCi" : "docCi").value.trim();
     const pin = document.getElementById(rol === "ADMIN" ? "dirPin" : "docPin").value.trim();
     if (!ci || !pin) return toast("Ingrese usuario/CI y PIN.");
+    ciIngresado = ci;
     url = `${APP.escuela.urlScript}?action=loginDocente&ci=${encodeURIComponent(ci)}&pin=${encodeURIComponent(pin)}&token=${token}`;
   } else {
     const ci = document.getElementById(rol === "ESTUDIANTE" ? "estCodigo" : "padreCiHijo").value.trim();
     const pin = document.getElementById(rol === "ESTUDIANTE" ? "estPin" : "padrePinHijo").value.trim();
     if (!ci || !pin) return toast("Ingrese Cédula y PIN de 4 dígitos.");
+    ciIngresado = ci;
     url = `${APP.escuela.urlScript}?action=loginFamilia&rol=${rol}&ci=${encodeURIComponent(ci)}&pin=${encodeURIComponent(pin)}&token=${token}`;
   }
 
@@ -176,11 +179,54 @@ async function loginRol(rol) {
 
     APP.rol = rol;
     APP.sesion = data;
+
+    // Registrar ingreso de padres/encargados (y estudiantes) en LOG_ACCESOS_PADRES sin bloquear la entrada
+    if (rol === "ENCARGADO" || rol === "ESTUDIANTE") {
+      registrarAccesoEnMaster(rol, data, ciIngresado);
+    }
+
     iniciarAppConRol(rol, data);
   } catch (e) {
     toast("⚠️ Error de conexión con la base de datos de la escuela: " + e.message);
     mostrarPantalla("screen-login");
   }
+}
+
+function registrarAccesoEnMaster(rol, data, ciFallback) {
+  try {
+    if (!APP.escuela || !APP.escuela.id) return;
+    const alumno = data.alumno || {};
+    const ci = alumno.CI || alumno.Cedula || ciFallback || "";
+    const nombre = alumno.Apellidos_Nombres || "";
+    const grado = [alumno.Grado_Curso || "", alumno.Seccion || "", alumno.Turno || ""]
+      .filter(Boolean)
+      .join(" ");
+    const dispositivo = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "Móvil" : "PC";
+    const origen = encodeURIComponent(window.location.hostname);
+
+    const qs = new URLSearchParams({
+      accion: "log_acceso",
+      escuela: APP.escuela.id,
+      rol: rol,
+      ci: String(ci),
+      nombre: String(nombre),
+      grado: String(grado),
+      dispositivo: dispositivo,
+      origin: origen
+    });
+
+    // Se envía en segundo plano para no demorar la apertura de la app
+    fetch(`${API_MAESTRA_URL}?${qs.toString()}`).catch(() => {});
+  } catch (e) {
+    console.warn("No se pudo registrar acceso:", e);
+  }
+}
+
+async function obtenerResumenAccesosEscuela() {
+  if (!APP.escuela || !APP.escuela.id) return { status: "error", resumen: [] };
+  const origen = encodeURIComponent(window.location.hostname);
+  const res = await fetch(`${API_MAESTRA_URL}?accion=resumen_accesos&escuela=${encodeURIComponent(APP.escuela.id)}&origin=${origen}`);
+  return await res.json();
 }
 
 function iniciarAppConRol(rol, data) {
