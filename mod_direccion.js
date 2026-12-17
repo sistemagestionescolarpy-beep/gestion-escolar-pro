@@ -1,7 +1,7 @@
 /**
  * PORTAL DIRECCIÓN (ADMIN) - ARCHIVO COMPLETO
- * Incluye vinculación universal con Planillas Oficiales de todos los ciclos/niveles,
- * validación preventiva de enlaces de Google Sheets y gestión de Aporte ACE (Cooperadora).
+ * Incluye: Planillas Oficiales, Docentes, Alumnos, Aporte ACE, Control de Uniforme (sin duplicar en el día),
+ * Movimientos, Comunicados, Reportes MEC y Autodiagnóstico.
  */
 
 function iniciarModuloDireccion(data) {
@@ -10,6 +10,7 @@ function iniciarModuloDireccion(data) {
     { id: "cursos", ic: "📚", label: "Cursos y planillas", sub: "Vincular Google Sheets" },
     { id: "docentes", ic: "👩‍🏫", label: "Docentes", sub: "Plantel y cátedras" },
     { id: "alumnos", ic: "👥", label: "Alumnos", sub: "Padrón / exportar" },
+    { id: "uniforme", ic: "👕", label: "Uniforme", sub: "Control diario (sin duplicar)" },
     { id: "aporte", ic: "🤝", label: "Aporte ACE", sub: "Cobro y control" },
     { id: "movimientos", ic: "🎓", label: "Movimientos", sub: "Altas y bajas" },
     { id: "comDoc", ic: "📢", label: "Comunicados docentes", sub: "Con acuse de lectura" },
@@ -147,6 +148,52 @@ function renderVistaDireccion(sec) {
       </div>
     `;
     dirFiltrarTablaAl();
+  }
+
+  if (sec === "uniforme") {
+    const gradosSet = [...new Set(activos.map(a => a.Grado_Curso))].filter(Boolean);
+    const hoy = new Date().toISOString().split("T")[0];
+
+    c.innerHTML = `
+      <div class="card" style="border-top:4px solid var(--blue)">
+        <div class="card-title">👕 Control Diario de Uniforme (REGISTRO_UNIFORME)</div>
+        <div class="card-sub">Registro compartido entre <b>Dirección y Docentes</b>. Si vuelve a guardar el mismo alumno en la misma fecha, el sistema <b>actualiza el registro existente</b> (no duplica filas en Google Sheets).</div>
+
+        <div class="grid2" style="margin-bottom:8px">
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Grado / Curso</label>
+            <select id="uniGrado" class="select" onchange="dirRenderTablaUniforme()">
+              <option value="TODOS">Todos los Grados/Cursos</option>
+              ${gradosSet.map(g => `<option value="${g}">${g}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Turno</label>
+            <select id="uniTurno" class="select" onchange="dirRenderTablaUniforme()">
+              <option value="TODOS">Todos los Turnos</option>
+              ${APP.escuela.turnos.map(t => `<option value="${t}">${t}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Fecha del control</label>
+            <input id="uniFecha" type="date" class="input" value="${hoy}">
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Buscar estudiante</label>
+            <input id="uniBuscar" class="input" placeholder="Nombre o cédula..." onkeyup="dirRenderTablaUniforme()">
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button class="btn btn-primary" onclick="dirMarcarTodosUniforme('Completo')">✅ Marcar todos Completo</button>
+          <button class="btn btn-success" onclick="dirGuardarUniformeCurso()">💾 Guardar en REGISTRO_UNIFORME</button>
+          <button class="btn btn-ghost" onclick="dirExportarUniformeCSV()">📥 Exportar planilla (CSV/Excel)</button>
+        </div>
+
+        <div id="dirTablaUniformeWrap" class="table-wrap"></div>
+      </div>
+    `;
+    dirRenderTablaUniforme();
   }
 
   if (sec === "aporte") {
@@ -313,6 +360,115 @@ function renderVistaDireccion(sec) {
       </div>
     `;
   }
+}
+
+/* ============================================================================
+ * FUNCIONES DE CONTROL DIARIO DE UNIFORME (COMPARTIDO SIN DUPLICAR POR DÍA)
+ * ========================================================================== */
+function dirObtenerAlumnosFiltradosUniforme_() {
+  const g = document.getElementById("uniGrado")?.value || "TODOS";
+  const t = document.getElementById("uniTurno")?.value || "TODOS";
+  const q = (document.getElementById("uniBuscar")?.value || "").toLowerCase().trim();
+  const activos = (APP.sesion.adminData.alumnos || []).filter(a => String(a.Estado).toUpperCase() === "ACTIVO");
+
+  return activos.filter(a => {
+    const okG = (g === "TODOS" || a.Grado_Curso === g);
+    const okT = (t === "TODOS" || a.Turno === t);
+    const okQ = (!q || String(a.Apellidos_Nombres).toLowerCase().includes(q) || String(a.CI_Alumno).includes(q));
+    return okG && okT && okQ;
+  });
+}
+
+function dirRenderTablaUniforme() {
+  const wrap = document.getElementById("dirTablaUniformeWrap");
+  if (!wrap) return;
+  const lista = dirObtenerAlumnosFiltradosUniforme_();
+
+  wrap.innerHTML = `
+    <table>
+      <tr>
+        <th>Estudiante (C.I.)</th>
+        <th>Curso / Turno</th>
+        <th style="width:170px">Estado del Uniforme</th>
+        <th>Observación</th>
+      </tr>
+      ${lista.map(a => `
+        <tr data-ci="${a.CI_Alumno}" data-grado="${a.Grado_Curso}" data-seccion="${a.Seccion}" data-turno="${a.Turno}">
+          <td><b>${a.Apellidos_Nombres}</b><br><small style="color:var(--muted)">CI: ${a.CI_Alumno}</small></td>
+          <td>${a.Grado_Curso} "${a.Seccion}"<br><small style="color:var(--muted)">${a.Turno}</small></td>
+          <td>
+            <select id="uniEst_${a.CI_Alumno}" class="select" style="padding:7px 8px;font-size:12.5px">
+              <option value="Completo">Completo</option>
+              <option value="Incompleto">Incompleto</option>
+              <option value="Sin uniforme">Sin uniforme</option>
+            </select>
+          </td>
+          <td>
+            <input id="uniObs_${a.CI_Alumno}" class="input" placeholder="Ej: Falta corbata / calzado" style="padding:7px 8px;font-size:12.5px">
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="4">No hay estudiantes que coincidan con el filtro seleccionado.</td></tr>`}
+    </table>
+    <div style="padding:8px 10px;font-size:11.5px;color:var(--muted);background:#F8FAFC">
+      Guardado único por día (<code>fecha_ci_alumno</code>): si un docente o Dirección vuelve a registrar el mismo día, se actualiza la misma fila en Google Sheets.
+    </div>
+  `;
+}
+
+function dirMarcarTodosUniforme(estado) {
+  document.querySelectorAll("#dirTablaUniformeWrap select[id^='uniEst_']").forEach(sel => {
+    sel.value = estado;
+  });
+  toast(`✅ Todos marcados como "${estado}"`);
+}
+
+async function dirGuardarUniformeCurso() {
+  const fecha = document.getElementById("uniFecha")?.value || new Date().toISOString().split("T")[0];
+  const filasDom = document.querySelectorAll("#dirTablaUniformeWrap tr[data-ci]");
+  const registros = [];
+
+  filasDom.forEach(tr => {
+    const ci = tr.dataset.ci;
+    const estado = document.getElementById(`uniEst_${ci}`)?.value || "Completo";
+    const observacion = (document.getElementById(`uniObs_${ci}`)?.value || "").trim();
+
+    registros.push({
+      ci_alumno: ci,
+      fecha,
+      grado: tr.dataset.grado,
+      seccion: tr.dataset.seccion,
+      turno: tr.dataset.turno,
+      estado,
+      observacion,
+      registrado_por: "Dirección — " + (APP.sesion.usuario?.nombre || "Admin")
+    });
+  });
+
+  if (registros.length === 0) {
+    return toast("⚠️ No hay estudiantes en la lista para guardar.");
+  }
+
+  toast(`⏳ Guardando ${registros.length} registro(s) de uniforme...`);
+  const res = await apiPostEscuela({ action: "guardarUniforme", registros });
+  if (res.status === "ok") {
+    toast(`✅ Uniforme guardado en REGISTRO_UNIFORME (${registros.length} alumnos · ${fecha})`);
+  } else {
+    toast("❌ " + (res.mensaje || "No se pudo guardar el control de uniforme."));
+  }
+}
+
+function dirExportarUniformeCSV() {
+  const fecha = document.getElementById("uniFecha")?.value || new Date().toISOString().split("T")[0];
+  const lista = dirObtenerAlumnosFiltradosUniforme_();
+  const filas = [["Fecha", "CI_Alumno", "Apellidos_Nombres", "Grado_Curso", "Seccion", "Turno", "Estado_Uniforme", "Observacion"]];
+
+  lista.forEach(a => {
+    const estado = document.getElementById(`uniEst_${a.CI_Alumno}`)?.value || "Completo";
+    const obs = document.getElementById(`uniObs_${a.CI_Alumno}`)?.value || "";
+    filas.push([fecha, a.CI_Alumno, a.Apellidos_Nombres, a.Grado_Curso, a.Seccion, a.Turno, estado, obs]);
+  });
+
+  descargarExcelCSV(`Uniforme_${APP.escuela.id}_${fecha}.csv`, filas);
 }
 
 /* ============================================================================
