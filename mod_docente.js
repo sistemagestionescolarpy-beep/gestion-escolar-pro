@@ -5,6 +5,8 @@
  * - Seguimiento detallado por alumno (ver examen resuelto ítem por ítem)
  * - Revisión y asignación de puntaje a Respuestas Breves y Fotos de Cuaderno
  * - Volcado directo de puntajes finales a la Planilla Oficial del MEC (ACT / PROY)
+ * - Control diario de Uniforme compartido con Dirección (sin duplicar por día en REGISTRO_UNIFORME)
+ * - Registro de Aporte Voluntario ACE (Pago Total / Pago Parcial / Pendiente)
  */
 
 window.DOC_CTX = {
@@ -30,8 +32,8 @@ function iniciarModuloDocente(data) {
     { id: "cotejo", ic: "☑️", label: "Lista de cotejo", sub: "10 indicadores" },
     { id: "notas", ic: "📈", label: "Calificaciones", sub: "Puntajes y Planilla MEC" },
     { id: "informes", ic: "📄", label: "Informes", sub: "Trimestrales" },
-    { id: "uniforme", ic: "👕", label: "Uniforme", sub: "Completo / incompleto" },
-    { id: "aporte", ic: "🤝", label: "Aporte voluntario", sub: "Total / parcial / pend." },
+    { id: "uniforme", ic: "👕", label: "Uniforme", sub: "Control diario (sin duplicar)" },
+    { id: "aporte", ic: "🤝", label: "Aporte ACE", sub: "Pago total / parcial / pend." },
     { id: "whatsapp", ic: "💬", label: "Aviso a familias", sub: "Por WhatsApp" },
     { id: "mensajes", ic: "✉️", label: "Mensajes", sub: "Padres y encargados" },
     { id: "avisos", ic: "📢", label: "Avisos Dirección", sub: "Con acuse de lectura" },
@@ -92,6 +94,7 @@ function renderVistaDocente(sec) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
           <button class="btn btn-primary" onclick="seleccionarMenu('asistencia')">✅ Pasar Lista</button>
           <button class="btn btn-success" onclick="seleccionarMenu('tareas');docAbrirBuilderInteractiva()">✨ Crear Examen / Tarea Interactiva</button>
+          <button class="btn btn-ghost" onclick="seleccionarMenu('uniforme')">👕 Control Uniforme</button>
           <button class="btn btn-ghost" onclick="seleccionarMenu('tareas')">📥 Revisar Entregas (${entregas.length})</button>
           <button class="btn btn-ghost" onclick="seleccionarMenu('cotejo')">☑️ Lista de Cotejo (10)</button>
         </div>
@@ -245,39 +248,78 @@ function renderVistaDocente(sec) {
 
   if (sec === "uniforme") {
     c.innerHTML = selectorCursoHTML + `
-      <div class="card">
-        <div class="card-title">👕 Control diario de uniforme</div>
-        <input id="uniFecha" type="date" class="input" value="${hoy}" style="margin-bottom:10px">
-        ${alumnos.map(al => `
-          <div class="list-item">
-            <div style="flex:1"><b>${docEsc_(al.Apellidos_Nombres)}</b></div>
-            <select class="select uni-sel" data-ci="${al.CI_Alumno}" style="width:170px">
-              <option value="Completo">✅ Completo</option>
-              <option value="Incompleto">⚠️ Incompleto</option>
-            </select>
-          </div>
-        `).join("")}
-        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:10px" onclick="docGuardarUniforme()">💾 Guardar en carpeta UNIFORME</button>
+      <div class="card" style="border-top:4px solid var(--blue)">
+        <div class="card-title">👕 Control Diario de Uniforme (REGISTRO_UNIFORME)</div>
+        <div class="card-sub">Registro compartido con <b>Dirección</b>. Si vuelve a guardar al mismo estudiante en la misma fecha, el sistema <b>actualiza la misma fila</b> en Google Sheets (no duplica).</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+          <input id="uniFecha" type="date" class="input" value="${hoy}" style="width:180px">
+          <button class="btn btn-primary" onclick="docMarcarTodosUniforme('Completo')">✅ Marcar todos Completo</button>
+          <button class="btn btn-success" onclick="docGuardarUniforme()">💾 Guardar en REGISTRO_UNIFORME</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <tr>
+              <th>Estudiante (C.I.)</th>
+              <th style="width:170px">Estado del Uniforme</th>
+              <th>Observación</th>
+            </tr>
+            ${alumnos.map(al => `
+              <tr>
+                <td><b>${docEsc_(al.Apellidos_Nombres)}</b><br><small style="color:var(--muted)">CI: ${al.CI_Alumno}</small></td>
+                <td>
+                  <select class="select uni-sel" data-ci="${al.CI_Alumno}" style="padding:7px 8px;font-size:12.5px">
+                    <option value="Completo">Completo</option>
+                    <option value="Incompleto">Incompleto</option>
+                    <option value="Sin uniforme">Sin uniforme</option>
+                  </select>
+                </td>
+                <td>
+                  <input id="uniObs_${al.CI_Alumno}" class="input" placeholder="Ej: Falta corbata / calzado" style="padding:7px 8px;font-size:12.5px">
+                </td>
+              </tr>
+            `).join("")}
+          </table>
+        </div>
+        <button class="btn btn-success" style="width:100%;justify-content:center;margin-top:12px" onclick="docGuardarUniforme()">💾 Guardar control de uniforme en Google Sheets</button>
       </div>
     `;
   }
 
   if (sec === "aporte") {
     c.innerHTML = selectorCursoHTML + `
-      <div class="card">
-        <div class="card-title">🤝 Registro de aporte voluntario</div>
-        <select id="apoEtapa" class="select" style="margin-bottom:10px"><option value="Anual 2027">Aporte Anual</option><option value="1ra Etapa">1.ª Etapa</option><option value="2da Etapa">2.ª Etapa</option></select>
-        ${alumnos.map(al => `
-          <div class="list-item">
-            <div style="flex:1"><b>${docEsc_(al.Apellidos_Nombres)}</b></div>
-            <select class="select apo-sel" data-ci="${al.CI_Alumno}" style="width:160px">
-              <option value="Total">✅ Total</option>
-              <option value="Parcial">🟡 Parcial</option>
-              <option value="Pendiente">⏳ Pendiente</option>
-            </select>
-          </div>
-        `).join("")}
-        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:10px" onclick="docGuardarAporte()">💾 Guardar en carpeta APORTE VOLUNTARIO</button>
+      <div class="card" style="border-top:4px solid var(--green)">
+        <div class="card-title">🤝 Registro de Aporte Voluntario (ACE / Cooperadora)</div>
+        <div class="card-sub">Las familias ven su estado en modo <b>solo lectura</b> con mensajes motivadores.</div>
+        <div class="grid2" style="margin-bottom:10px">
+          <input id="apoEtapa" class="input" value="Cuota Anual ACE ${new Date().getFullYear()}" placeholder="Concepto / Etapa">
+          <input id="apoFecha" type="date" class="input" value="${hoy}">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <tr>
+              <th>Estudiante</th>
+              <th style="width:155px">Estado ACE</th>
+              <th style="width:130px">Monto (Gs.)</th>
+              <th>Observación / Recibo</th>
+            </tr>
+            ${alumnos.map(al => `
+              <tr>
+                <td><b>${docEsc_(al.Apellidos_Nombres)}</b><br><small style="color:var(--muted)">CI: ${al.CI_Alumno}</small></td>
+                <td>
+                  <select class="select apo-sel" data-ci="${al.CI_Alumno}" style="padding:7px 8px;font-size:12.5px">
+                    <option value="">-- Sin cambio --</option>
+                    <option value="Pago Total">Pago Total</option>
+                    <option value="Pago Parcial">Pago Parcial</option>
+                    <option value="Pendiente">Pendiente</option>
+                  </select>
+                </td>
+                <td><input id="apoMonto_${al.CI_Alumno}" type="number" min="0" step="1000" class="input" placeholder="0" style="padding:7px 8px;font-size:12.5px"></td>
+                <td><input id="apoObs_${al.CI_Alumno}" class="input" placeholder="Ej: Recibo N.º 125" style="padding:7px 8px;font-size:12.5px"></td>
+              </tr>
+            `).join("")}
+          </table>
+        </div>
+        <button class="btn btn-success" style="width:100%;justify-content:center;margin-top:12px" onclick="docGuardarAporte()">💾 Guardar en REGISTRO_APORTE</button>
       </div>
     `;
   }
@@ -390,10 +432,6 @@ function docRenderEntregas() {
   }).join("");
 }
 
-/**
- * Abre el examen o tarea entregada por un alumno específico, muestra cada ítem
- * y permite asignar puntaje a las respuestas breves (o a la foto de cuaderno).
- */
 function docAbrirRevisionAlumno(idTar, ciAl) {
   const tar = (DOC_CTX.curso.tareas || []).find(t => String(t.ID_Tarea).trim() === String(idTar).trim());
   const al = (DOC_CTX.curso.alumnos || []).find(a => String(a.CI_Alumno).replace(/\D/g, "") === String(ciAl).replace(/\D/g, ""));
@@ -406,7 +444,6 @@ function docAbrirRevisionAlumno(idTar, ciAl) {
   let respObj = {};
   try { respObj = JSON.parse(ent.Respuestas_JSON || "{}"); } catch (e) {}
 
-  // Si es tarea de cuaderno con foto
   if (tar.Tipo_Tarea !== "INTERACTIVA") {
     openModal(`
       <h3 style="color:var(--navy);margin:0 0 4px">📸 Revisión de Tarea de Cuaderno</h3>
@@ -426,7 +463,6 @@ function docAbrirRevisionAlumno(idTar, ciAl) {
     return;
   }
 
-  // Si es examen / tarea interactiva
   const pregs = cfg.preguntas || [];
   const manualPrev = respObj.__manual || {};
   window.DOC_REV_ACTUAL = { idTar, ciAl, tar, ent, respObj, manual: { ...manualPrev } };
@@ -492,7 +528,6 @@ function docAbrirRevisionAlumno(idTar, ciAl) {
       estadoBadge = `<span class="pill ${autoPts === pts ? 'pill-green' : 'pill-amber'}">${autoPts}/${pts} pts</span>`;
       detalleHTML = `<div style="font-size:12px">Orden del alumno: ${dados.map(k => docEsc_(items[k] || "")).join(" → ")}</div>`;
     } else {
-      // RESPUESTA BREVE: permite asignar puntaje manual
       const ptsGuardados = manualPrev[p.id] !== undefined ? Number(manualPrev[p.id]) : 0;
       const yaCalificado = manualPrev[p.id] !== undefined;
       estadoBadge = `<span id="badgeBreve_${p.id}" class="pill ${yaCalificado ? 'pill-green' : 'pill-amber'}">${yaCalificado ? '✅ Calificado' : '✍️ Asignar puntaje'}: ${ptsGuardados}/${pts} pts</span>`;
@@ -1054,25 +1089,65 @@ async function docGuardarInforme() {
   toast("💾 Informe guardado");
 }
 
+function docMarcarTodosUniforme(estado) {
+  document.querySelectorAll(".uni-sel").forEach(sel => { sel.value = estado; });
+  toast(`✅ Todos marcados como "${estado}"`);
+}
+
 async function docGuardarUniforme() {
   const fecha = document.getElementById("uniFecha").value;
   const registros = Array.from(document.querySelectorAll(".uni-sel")).map(s => ({
-    fecha, grado: DOC_CTX.asig.Grado_Curso, seccion: DOC_CTX.asig.Seccion, turno: DOC_CTX.asig.Turno,
-    ci_alumno: s.dataset.ci, estado: s.value, registrado_por: APP.sesion.usuario.ci
+    fecha,
+    grado: DOC_CTX.asig.Grado_Curso,
+    seccion: DOC_CTX.asig.Seccion,
+    turno: DOC_CTX.asig.Turno,
+    ci_alumno: s.dataset.ci,
+    estado: s.value,
+    observacion: (document.getElementById(`uniObs_${s.dataset.ci}`)?.value || "").trim(),
+    registrado_por: "Docente — " + (APP.sesion.usuario.nombre || APP.sesion.usuario.ci)
   }));
-  await apiPostEscuela({ action: "guardarUniforme", registros });
-  toast("💾 Registro guardado en UNIFORME");
+  toast(`⏳ Guardando ${registros.length} registro(s) de uniforme...`);
+  const res = await apiPostEscuela({ action: "guardarUniforme", registros });
+  if (res.status === "ok") {
+    toast(`✅ Uniforme guardado en REGISTRO_UNIFORME (${registros.length} alumnos · ${fecha})`);
+  } else {
+    toast("❌ " + (res.mensaje || "No se pudo guardar el uniforme."));
+  }
 }
 
 async function docGuardarAporte() {
-  const etapa = document.getElementById("apoEtapa").value;
-  const fecha = new Date().toISOString().split("T")[0];
-  const registros = Array.from(document.querySelectorAll(".apo-sel")).map(s => ({
-    fecha, etapa, grado: DOC_CTX.asig.Grado_Curso, seccion: DOC_CTX.asig.Seccion, turno: DOC_CTX.asig.Turno,
-    ci_alumno: s.dataset.ci, estado: s.value
-  }));
-  await apiPostEscuela({ action: "guardarAporte", registros });
-  toast("💾 Registro guardado en APORTE VOLUNTARIO");
+  const etapa = (document.getElementById("apoEtapa")?.value || "").trim() || ("ACE_" + new Date().getFullYear());
+  const fecha = document.getElementById("apoFecha")?.value || new Date().toISOString().split("T")[0];
+  const registros = [];
+
+  document.querySelectorAll(".apo-sel").forEach(s => {
+    const estado = s.value;
+    if (!estado) return;
+    const ci = s.dataset.ci;
+    registros.push({
+      fecha,
+      etapa,
+      grado: DOC_CTX.asig.Grado_Curso,
+      seccion: DOC_CTX.asig.Seccion,
+      turno: DOC_CTX.asig.Turno,
+      ci_alumno: ci,
+      estado,
+      monto: Number(document.getElementById(`apoMonto_${ci}`)?.value || 0),
+      observacion: (document.getElementById(`apoObs_${ci}`)?.value || "").trim()
+    });
+  });
+
+  if (registros.length === 0) {
+    return toast("⚠️ Seleccione al menos un estado (Pago Total, Pago Parcial o Pendiente).");
+  }
+
+  toast(`⏳ Guardando ${registros.length} registro(s) de Aporte ACE...`);
+  const res = await apiPostEscuela({ action: "guardarAporte", registros });
+  if (res.status === "ok") {
+    toast(`✅ ${registros.length} aporte(s) ACE guardados en REGISTRO_APORTE`);
+  } else {
+    toast("❌ " + (res.mensaje || "No se pudo guardar el aporte."));
+  }
 }
 
 function docAbrirWsp(tel, nombre) {
