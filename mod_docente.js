@@ -1,6 +1,7 @@
 /**
  * PORTAL DOCENTES (mod_docente.js) - ARCHIVO COMPLETO
  * Incluye:
+ * - Carga rápida de notas en la app (Enter / Flechas) sin abrir Google Sheets
  * - Constructor visual de exámenes/tareas (6 tipos de ítems)
  * - Seguimiento detallado por alumno (ver examen resuelto ítem por ítem)
  * - Revisión y asignación de puntaje a Respuestas Breves y Fotos de Cuaderno
@@ -28,6 +29,7 @@ function iniciarModuloDocente(data) {
   const items = [
     { id: "panel", ic: "📊", label: "Panel", sub: "Resumen y curso" },
     { id: "asistencia", ic: "✅", label: "Asistencia", sub: "Toma de lista" },
+    { id: "notasRapida", ic: "📝", label: "Carga rápida", sub: "Notas sin planilla" },
     { id: "tareas", ic: "✨", label: "Tareas y Exámenes", sub: "Crear, revisar y volcar" },
     { id: "cotejo", ic: "☑️", label: "Lista de cotejo", sub: "10 indicadores" },
     { id: "notas", ic: "📈", label: "Calificaciones", sub: "Puntajes y Planilla MEC" },
@@ -93,13 +95,54 @@ function renderVistaDocente(sec) {
         <div class="card-title">📋 Accesos rápidos del día</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
           <button class="btn btn-primary" onclick="seleccionarMenu('asistencia')">✅ Pasar Lista</button>
-          <button class="btn btn-success" onclick="seleccionarMenu('tareas');docAbrirBuilderInteractiva()">✨ Crear Examen / Tarea Interactiva</button>
+          <button class="btn btn-success" onclick="seleccionarMenu('notasRapida')">📝 Carga Rápida de Notas</button>
+          <button class="btn btn-ghost" onclick="seleccionarMenu('tareas');docAbrirBuilderInteractiva()">✨ Crear Examen / Tarea</button>
           <button class="btn btn-ghost" onclick="seleccionarMenu('uniforme')">👕 Control Uniforme</button>
           <button class="btn btn-ghost" onclick="seleccionarMenu('tareas')">📥 Revisar Entregas (${entregas.length})</button>
           <button class="btn btn-ghost" onclick="seleccionarMenu('cotejo')">☑️ Lista de Cotejo (10)</button>
         </div>
       </div>
     `;
+  }
+
+  if (sec === "notasRapida") {
+    c.innerHTML = selectorCursoHTML + `
+      <div class="card" style="border-top:4px solid var(--blue)">
+        <div class="card-title">📝 Carga Rápida de Notas (Sin abrir Google Sheets)</div>
+        <div class="card-sub">Escriba el puntaje y presione <b>Enter</b> o <b>↓</b> para bajar al siguiente estudiante. Los datos se guardan en <b>NOTAS_CARGA_APP</b>.</div>
+
+        <div class="grid2" style="margin-bottom:8px">
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Instrumento / Evaluación</label>
+            <input id="nrInstrumento" class="input" placeholder="Ej: Prueba Escrita 1 / Trabajo Práctico">
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Etapa</label>
+            <select id="nrEtapa" class="select">
+              <option value="1.ª Etapa">1.ª Etapa</option>
+              <option value="2.ª Etapa">2.ª Etapa</option>
+              <option value="Complementaria">Complementaria</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Total de puntos</label>
+            <input id="nrTotalPts" type="number" min="1" class="input" value="20" oninput="docActualizarMaxPuntajes()">
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Fecha</label>
+            <input id="nrFecha" type="date" class="input" value="${hoy}">
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button class="btn btn-success" onclick="docGuardarNotasRapida()">💾 Guardar evaluación</button>
+          <button class="btn btn-ghost" onclick="docCompletarVaciosCero()">0️⃣ Completar vacíos con 0</button>
+        </div>
+
+        <div id="docTablaNotasWrap" class="table-wrap"></div>
+      </div>
+    `;
+    docRenderListaNotasRapida();
   }
 
   if (sec === "asistencia") {
@@ -382,6 +425,156 @@ function renderVistaDocente(sec) {
         `).join("") || "<small>Aún no hay recursos cargados.</small>"}
       </div>
     `;
+  }
+}
+
+/* ============================================================================
+ * CARGA RÁPIDA DE NOTAS (CON SALTO POR ENTER / FLECHAS)
+ * ========================================================================== */
+function docRenderListaNotasRapida() {
+  const wrap = document.getElementById("docTablaNotasWrap");
+  if (!wrap) return;
+
+  const alumnos = (DOC_CTX.curso && DOC_CTX.curso.alumnos) ? DOC_CTX.curso.alumnos : [];
+  const maxPts = Number(document.getElementById("nrTotalPts")?.value || 20);
+
+  wrap.innerHTML = `
+    <table>
+      <tr>
+        <th style="width:45px">#</th>
+        <th>Estudiante</th>
+        <th style="width:130px;text-align:center">Puntaje (0–${maxPts})</th>
+        <th style="width:95px;text-align:center">Ausente</th>
+      </tr>
+      ${alumnos.map((a, i) => `
+        <tr data-ci="${a.CI_Alumno}" data-nombre="${docEsc_(a.Apellidos_Nombres)}">
+          <td style="color:var(--muted);font-weight:700">${i + 1}</td>
+          <td><b>${docEsc_(a.Apellidos_Nombres)}</b><br><small style="color:var(--muted)">CI: ${a.CI_Alumno}</small></td>
+          <td style="text-align:center">
+            <input
+              id="nrPts_${a.CI_Alumno}"
+              class="input nr-inp-pt"
+              type="number"
+              min="0"
+              max="${maxPts}"
+              step="0.5"
+              data-idx="${i}"
+              placeholder="—"
+              style="text-align:center;font-weight:700;padding:7px 6px"
+              onkeydown="docNavegarNota(event, ${i})"
+              oninput="docValidarTopeNota(this)"
+            >
+          </td>
+          <td style="text-align:center">
+            <input
+              id="nrAus_${a.CI_Alumno}"
+              type="checkbox"
+              style="width:18px;height:18px;cursor:pointer"
+              onchange="docToggleAusente('${a.CI_Alumno}', this.checked)"
+            >
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="4" style="padding:14px;text-align:center;color:var(--muted)">No hay estudiantes activos en este curso.</td></tr>`}
+    </table>
+  `;
+}
+
+function docNavegarNota(e, idxActual) {
+  if (e.key === "Enter" || e.key === "ArrowDown") {
+    e.preventDefault();
+    const sig = document.querySelector(`.nr-inp-pt[data-idx="${idxActual + 1}"]`);
+    if (sig && !sig.disabled) sig.focus();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    const ant = document.querySelector(`.nr-inp-pt[data-idx="${idxActual - 1}"]`);
+    if (ant && !ant.disabled) ant.focus();
+  }
+}
+
+function docActualizarMaxPuntajes() {
+  const maxPts = Number(document.getElementById("nrTotalPts")?.value || 20);
+  document.querySelectorAll(".nr-inp-pt").forEach(inp => {
+    inp.max = maxPts;
+    docValidarTopeNota(inp);
+  });
+}
+
+function docValidarTopeNota(inp) {
+  const maxPts = Number(document.getElementById("nrTotalPts")?.value || 20);
+  if (inp.value === "") return;
+  const val = Number(inp.value);
+  if (val > maxPts) {
+    inp.value = maxPts;
+    toast(`⚠️ El puntaje máximo es ${maxPts}`);
+  } else if (val < 0) {
+    inp.value = 0;
+  }
+}
+
+function docToggleAusente(ci, esAusente) {
+  const inp = document.getElementById(`nrPts_${ci}`);
+  if (!inp) return;
+  inp.disabled = esAusente;
+  if (esAusente) inp.value = "";
+}
+
+function docCompletarVaciosCero() {
+  document.querySelectorAll(".nr-inp-pt").forEach(inp => {
+    if (!inp.disabled && inp.value === "") inp.value = "0";
+  });
+  toast("0️⃣ Casillas vacías completadas con 0");
+}
+
+async function docGuardarNotasRapida() {
+  const asig = DOC_CTX.asig;
+  const instrumento = (document.getElementById("nrInstrumento")?.value || "").trim();
+  const etapa = document.getElementById("nrEtapa")?.value || "1.ª Etapa";
+  const totalPts = Number(document.getElementById("nrTotalPts")?.value || 0);
+  const fecha = document.getElementById("nrFecha")?.value || new Date().toISOString().split("T")[0];
+
+  if (!asig) return toast("⚠️ Seleccione un curso y materia.");
+  if (!instrumento) return toast("⚠️ Escriba el nombre del instrumento (Ej: Prueba Escrita 1).");
+  if (!totalPts || totalPts <= 0) return toast("⚠️ Indique el total de puntos.");
+
+  const filas = [];
+  document.querySelectorAll("#docTablaNotasWrap tr[data-ci]").forEach(tr => {
+    const ci = tr.dataset.ci;
+    const aus = document.getElementById(`nrAus_${ci}`)?.checked || false;
+    const valRaw = document.getElementById(`nrPts_${ci}`)?.value;
+    if (!aus && valRaw === "") return;
+
+    filas.push({
+      ci_alumno: ci,
+      nombre_alumno: tr.dataset.nombre,
+      puntaje: aus ? "AUS" : Number(valRaw),
+      total_puntos: totalPts,
+      ausente: aus
+    });
+  });
+
+  if (filas.length === 0) {
+    return toast("⚠️ Cargue al menos un puntaje o marque ausente antes de guardar.");
+  }
+
+  toast(`⏳ Guardando ${filas.length} nota(s)...`);
+  const res = await apiPostEscuela({
+    action: "guardarEvaluacionRapida",
+    fecha,
+    etapa,
+    grado: asig.Grado_Curso,
+    seccion: asig.Seccion,
+    turno: asig.Turno,
+    materia: asig.Materia,
+    instrumento,
+    total_puntos: totalPts,
+    ci_docente: APP.sesion.usuario?.ci || "",
+    registros: filas
+  });
+
+  if (res.status === "ok") {
+    toast(`✅ Evaluación "${instrumento}" guardada en NOTAS_CARGA_APP (${filas.length} alumnos)`);
+  } else {
+    toast("❌ " + (res.mensaje || "No se pudo guardar la evaluación."));
   }
 }
 
