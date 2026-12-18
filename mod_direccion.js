@@ -1,7 +1,7 @@
 /**
  * PORTAL DIRECCIÓN (ADMIN) - ARCHIVO COMPLETO
  * Incluye: Planillas Oficiales, Docentes, Alumnos, Aporte ACE, Control de Uniforme (sin duplicar en el día),
- * Movimientos, Comunicados, Reportes MEC y Autodiagnóstico.
+ * Accesos de Familias, Movimientos, Comunicados, Reportes MEC y Autodiagnóstico.
  */
 
 function iniciarModuloDireccion(data) {
@@ -10,6 +10,7 @@ function iniciarModuloDireccion(data) {
     { id: "cursos", ic: "📚", label: "Cursos y planillas", sub: "Vincular Google Sheets" },
     { id: "docentes", ic: "👩‍🏫", label: "Docentes", sub: "Plantel y cátedras" },
     { id: "alumnos", ic: "👥", label: "Alumnos", sub: "Padrón / exportar" },
+    { id: "accesos", ic: "👁️", label: "Accesos familias", sub: "Ingresos a la app" },
     { id: "uniforme", ic: "👕", label: "Uniforme", sub: "Control diario (sin duplicar)" },
     { id: "aporte", ic: "🤝", label: "Aporte ACE", sub: "Cobro y control" },
     { id: "movimientos", ic: "🎓", label: "Movimientos", sub: "Altas y bajas" },
@@ -73,7 +74,7 @@ function renderVistaDireccion(sec) {
           <input id="pgHoja" class="input" placeholder="Hoja nómina (dejar vacío para detectar sola)">
           <select id="pgDocDefault" class="select">
             <option value="">-- Docente titular opcional para cargar materias --</option>
-            ${admin.docentes.map(d => `<option value="${d.CI}">${d.Nombre_Completo} (CI: ${d.CI})</option>`).join("")}
+            ${admin.docentes.map(d => `<option value="${d.CI}">${d.Nombre_Completo} (CI:${d.CI})</option>`).join("")}
           </select>
         </div>
         <input id="pgUrl" class="input" placeholder="Pegue aquí el enlace de Google Sheets (docs.google.com/spreadsheets/d/...)" style="margin-bottom:10px">
@@ -113,7 +114,7 @@ function renderVistaDireccion(sec) {
       <div class="card">
         <div class="card-title">👩‍🏫 Asignar materia / cátedra a docente</div>
         <div class="grid2" style="margin-bottom:8px">
-          <select id="asigDocente" class="select">${admin.docentes.map(d => `<option value="${d.CI}">${d.Nombre_Completo} (CI: ${d.CI})</option>`).join("")}</select>
+          <select id="asigDocente" class="select">${admin.docentes.map(d => `<option value="${d.CI}">${d.Nombre_Completo} (CI:${d.CI})</option>`).join("")}</select>
           <select id="asigNivel" class="select">
             <option value="INICIAL">Nivel Inicial</option>
             <option value="EEB" selected>Escolar Básica</option>
@@ -130,7 +131,7 @@ function renderVistaDireccion(sec) {
       <div class="card">
         <div class="card-title">📚 Asignaciones vigentes</div>
         ${admin.todasMaterias.map(m => `
-          <div class="list-item"><div style="flex:1"><b>${m.Grado_Curso} "${m.Seccion}" (${m.Turno})</b> — ${m.Materia}</div><span class="pill pill-gray">CI Doc: ${m.CI_Docente}</span></div>
+          <div class="list-item"><div style="flex:1"><b>${m.Grado_Curso} "${m.Seccion}" (${m.Turno})</b> —${m.Materia}</div><span class="pill pill-gray">CI Doc: ${m.CI_Docente}</span></div>
         `).join("")}
       </div>
     `;
@@ -148,6 +149,34 @@ function renderVistaDireccion(sec) {
       </div>
     `;
     dirFiltrarTablaAl();
+  }
+
+  if (sec === "accesos") {
+    c.innerHTML = `
+      <div class="kpis" id="accKpis">
+        <div class="kpi blue"><span>Total Ingresos</span><b id="accTotalEventos">...</b><small>Accesos registrados</small></div>
+        <div class="kpi green"><span>Familias Activas</span><b id="accTotalFamilias">...</b><small>Con al menos 1 ingreso</small></div>
+        <div class="kpi amber"><span>Matrícula Activa</span><b>${activos.length}</b><small>Padrón vigente</small></div>
+        <div class="kpi navy"><span>Sin ingresar aún</span><b id="accSinIngreso">...</b><small>Acompañamiento</small></div>
+      </div>
+      <div class="card" style="border-top:4px solid var(--blue)">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <div>
+            <div class="card-title">👁️ Acompañamiento de Ingresos — Familias</div>
+            <div class="card-sub" style="margin:0">Cuántas veces ingresó cada familia a la app y la fecha de su último acceso (${APP.escuela.id})</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary" onclick="dirCargarAccesosFamilias()">🔄 Actualizar</button>
+            <button class="btn btn-success" onclick="dirExportarAccesosCSV()">📥 Exportar Excel</button>
+          </div>
+        </div>
+        <input id="accBuscar" class="input" placeholder="🔍 Buscar por nombre, cédula o grado..." onkeyup="dirRenderTablaAccesos()" style="margin-bottom:10px">
+        <div id="dirTablaAccesosWrap" class="table-wrap">
+          <div style="padding:18px;text-align:center;color:var(--muted)">⏳ Consultando registros de ingreso...</div>
+        </div>
+      </div>
+    `;
+    dirCargarAccesosFamilias();
   }
 
   if (sec === "uniforme") {
@@ -271,7 +300,7 @@ function renderVistaDireccion(sec) {
       <div class="card">
         <div class="card-title">📋 Historial de movimientos</div>
         ${admin.movimientos.slice().reverse().map(m => `
-          <div class="list-item"><div style="flex:1"><b>${m.Apellidos_Nombres}</b> (CI: ${m.CI_Alumno})<br/><small style="color:var(--muted)">${m.Fecha} · ${m.Grado_Curso} · ${m.Observacion}</small></div><span class="pill pill-blue">${m.Tipo_Movimiento}</span></div>
+          <div class="list-item"><div style="flex:1"><b>${m.Apellidos_Nombres}</b> (CI:${m.CI_Alumno})<br/><small style="color:var(--muted)">${m.Fecha} · ${m.Grado_Curso} ·${m.Observacion}</small></div><span class="pill pill-blue">${m.Tipo_Movimiento}</span></div>
         `).join("") || "<small>Sin movimientos registrados.</small>"}
       </div>
     `;
@@ -295,7 +324,7 @@ function renderVistaDireccion(sec) {
           return `<div class="list-item">
             <div style="flex:1">
               <b>${x.Titulo}</b> <span class="pill ${x.Estado === 'ACTIVO' ? 'pill-green' : 'pill-amber'}">${x.Estado}</span><br/>
-              <small style="color:var(--muted)">${x.Fecha} · Leído por ${leidos.length} docente(s): ${leidos.map(l => l.nombre).join(", ") || "Ninguno aún"}</small>
+              <small style="color:var(--muted)">${x.Fecha} · Leído por ${leidos.length} docente(s):${leidos.map(l => l.nombre).join(", ") || "Ninguno aún"}</small>
             </div>
           </div>`;
         }).join("") || "<small>Sin circulares publicadas.</small>"}
@@ -360,6 +389,82 @@ function renderVistaDireccion(sec) {
       </div>
     `;
   }
+}
+
+/* ============================================================================
+ * ACOMPAÑAMIENTO DE INGRESOS DE FAMILIAS (CONSULTA MASTER_CLIENTES_APP)
+ * ========================================================================== */
+window._dirAccesosData = [];
+
+async function dirCargarAccesosFamilias() {
+  const wrap = document.getElementById("dirTablaAccesosWrap");
+  if (!wrap) return;
+  wrap.innerHTML = `<div style="padding:18px;text-align:center;color:var(--muted)">⏳ Consultando registros de ingreso...</div>`;
+
+  try {
+    const res = await obtenerResumenAccesosEscuela();
+    if (!res || res.status !== "ok") {
+      wrap.innerHTML = `<div style="padding:14px;color:#991B1B">❌ No se pudo cargar el resumen de accesos.</div>`;
+      return;
+    }
+
+    window._dirAccesosData = res.resumen || [];
+    const activos = (APP.sesion.adminData?.alumnos || []).filter(a => String(a.Estado).toUpperCase() === "ACTIVO").length;
+    const totalFamilias = window._dirAccesosData.length;
+    const sinIngreso = Math.max(0, activos - totalFamilias);
+
+    const elEv = document.getElementById("accTotalEventos");
+    const elFam = document.getElementById("accTotalFamilias");
+    const elSin = document.getElementById("accSinIngreso");
+    if (elEv) elEv.innerText = res.totalEventos || 0;
+    if (elFam) elFam.innerText = totalFamilias;
+    if (elSin) elSin.innerText = sinIngreso;
+
+    dirRenderTablaAccesos();
+  } catch (e) {
+    wrap.innerHTML = `<div style="padding:14px;color:#991B1B">⚠️ Error de conexión al consultar accesos.</div>`;
+  }
+}
+
+function dirRenderTablaAccesos() {
+  const wrap = document.getElementById("dirTablaAccesosWrap");
+  if (!wrap) return;
+  const q = (document.getElementById("accBuscar")?.value || "").toLowerCase().trim();
+  const lista = (window._dirAccesosData || []).filter(it =>
+    !q ||
+    String(it.nombre || "").toLowerCase().includes(q) ||
+    String(it.ci || "").toLowerCase().includes(q) ||
+    String(it.grado || "").toLowerCase().includes(q)
+  );
+
+  wrap.innerHTML = `
+    <table>
+      <tr>
+        <th>Estudiante (C.I.)</th>
+        <th>Grado / Turno</th>
+        <th>Rol</th>
+        <th style="text-align:center">Ingresos</th>
+        <th>Último acceso</th>
+      </tr>
+      ${lista.map(it => `
+        <tr>
+          <td><b>${it.nombre || "Sin nombre"}</b><br><small style="color:var(--muted)">CI: ${it.ci || "-"}</small></td>
+          <td>${it.grado || "-"}</td>
+          <td><span class="pill pill-blue">${it.rol || "ENCARGADO"}</span></td>
+          <td style="text-align:center"><span class="pill ${it.totalIngresos >= 3 ? 'pill-green' : 'pill-amber'}">${it.totalIngresos || 0}</span></td>
+          <td>${it.ultimoIngreso || "-"}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px">Todavía no se registran ingresos de familias para esta institución.</td></tr>`}
+    </table>
+  `;
+}
+
+function dirExportarAccesosCSV() {
+  const filas = [["CI_Estudiante", "Nombre_Estudiante", "Grado_Turno", "Rol", "Total_Ingresos", "Ultimo_Ingreso"]];
+  (window._dirAccesosData || []).forEach(it => {
+    filas.push([it.ci || "", it.nombre || "", it.grado || "", it.rol || "", it.totalIngresos || 0, it.ultimoIngreso || ""]);
+  });
+  descargarExcelCSV(`Accesos_Familias_${APP.escuela.id}.csv`, filas);
 }
 
 /* ============================================================================
@@ -482,261 +587,4 @@ function dirObtenerAlumnosFiltradosAporte_() {
 
   return activos.filter(a => {
     const okG = (g === "TODOS" || a.Grado_Curso === g);
-    const okT = (t === "TODOS" || a.Turno === t);
-    const okQ = (!q || String(a.Apellidos_Nombres).toLowerCase().includes(q) || String(a.CI_Alumno).includes(q));
-    return okG && okT && okQ;
-  });
-}
-
-function dirRenderTablaAporte() {
-  const wrap = document.getElementById("dirTablaAporteWrap");
-  if (!wrap) return;
-  const lista = dirObtenerAlumnosFiltradosAporte_();
-
-  wrap.innerHTML = `
-    <table>
-      <tr>
-        <th>Estudiante (C.I.)</th>
-        <th>Curso / Turno</th>
-        <th style="width:155px">Estado ACE</th>
-        <th style="width:130px">Monto (Gs.)</th>
-        <th>Observación / N.º Recibo</th>
-      </tr>
-      ${lista.map(a => `
-        <tr data-ci="${a.CI_Alumno}" data-grado="${a.Grado_Curso}" data-seccion="${a.Seccion}" data-turno="${a.Turno}">
-          <td><b>${a.Apellidos_Nombres}</b><br><small style="color:var(--muted)">CI: ${a.CI_Alumno}</small></td>
-          <td>${a.Grado_Curso} "${a.Seccion}"<br><small style="color:var(--muted)">${a.Turno}</small></td>
-          <td>
-            <select id="apEst_${a.CI_Alumno}" class="select" style="padding:7px 8px;font-size:12.5px">
-              <option value="">-- Sin cambio --</option>
-              <option value="Pago Total">Pago Total</option>
-              <option value="Pago Parcial">Pago Parcial</option>
-              <option value="Pendiente">Pendiente</option>
-            </select>
-          </td>
-          <td>
-            <input id="apMonto_${a.CI_Alumno}" type="number" min="0" step="1000" class="input" placeholder="0" style="padding:7px 8px;font-size:12.5px">
-          </td>
-          <td>
-            <input id="apObs_${a.CI_Alumno}" class="input" placeholder="Ej: Recibo N.º 125" style="padding:7px 8px;font-size:12.5px">
-          </td>
-        </tr>
-      `).join("") || `<tr><td colspan="5">No hay estudiantes que coincidan con el filtro seleccionado.</td></tr>`}
-    </table>
-    <div style="padding:8px 10px;font-size:11.5px;color:var(--muted);background:#F8FAFC">
-      Solo se guardarán en la hoja <b>REGISTRO_APORTE</b> las filas donde seleccione un estado (<b>Pago Total</b>, <b>Pago Parcial</b> o <b>Pendiente</b>).
-    </div>
-  `;
-}
-
-async function dirGuardarAportesCurso() {
-  const etapa = (document.getElementById("apEtapa")?.value || "").trim() || ("ACE_" + new Date().getFullYear());
-  const fecha = document.getElementById("apFecha")?.value || new Date().toISOString().split("T")[0];
-  const filasDom = document.querySelectorAll("#dirTablaAporteWrap tr[data-ci]");
-  const registros = [];
-
-  filasDom.forEach(tr => {
-    const ci = tr.dataset.ci;
-    const estado = document.getElementById(`apEst_${ci}`)?.value || "";
-    if (!estado) return;
-    const monto = Number(document.getElementById(`apMonto_${ci}`)?.value || 0);
-    const observacion = (document.getElementById(`apObs_${ci}`)?.value || "").trim();
-
-    registros.push({
-      ci_alumno: ci,
-      etapa,
-      fecha,
-      grado: tr.dataset.grado,
-      seccion: tr.dataset.seccion,
-      turno: tr.dataset.turno,
-      estado,
-      monto,
-      observacion
-    });
-  });
-
-  if (registros.length === 0) {
-    return toast("⚠️ Seleccione al menos un estado (Pago Total, Pago Parcial o Pendiente) antes de guardar.");
-  }
-
-  toast(`⏳ Guardando ${registros.length} registro(s) de Aporte ACE...`);
-  const res = await apiPostEscuela({ action: "guardarAporte", registros });
-  if (res.status === "ok") {
-    toast(`✅ ${registros.length} aporte(s) ACE guardados en REGISTRO_APORTE`);
-    dirRenderTablaAporte();
-  } else {
-    toast("❌ " + (res.mensaje || "No se pudo guardar los aportes."));
-  }
-}
-
-function dirExportarAporteCSV() {
-  const etapa = (document.getElementById("apEtapa")?.value || "ACE").trim();
-  const fecha = document.getElementById("apFecha")?.value || new Date().toISOString().split("T")[0];
-  const lista = dirObtenerAlumnosFiltradosAporte_();
-  const filas = [["Fecha", "Etapa_Concepto", "CI_Alumno", "Apellidos_Nombres", "Grado_Curso", "Seccion", "Turno", "Estado_Aporte", "Monto_Gs", "Observacion"]];
-
-  lista.forEach(a => {
-    const estado = document.getElementById(`apEst_${a.CI_Alumno}`)?.value || "";
-    const monto = document.getElementById(`apMonto_${a.CI_Alumno}`)?.value || 0;
-    const obs = document.getElementById(`apObs_${a.CI_Alumno}`)?.value || "";
-    filas.push([fecha, etapa, a.CI_Alumno, a.Apellidos_Nombres, a.Grado_Curso, a.Seccion, a.Turno, estado, monto, obs]);
-  });
-
-  descargarExcelCSV(`Aporte_ACE_${APP.escuela.id}_${fecha}.csv`, filas);
-}
-
-/* ============================================================================
- * RESTO DE FUNCIONES DE DIRECCIÓN
- * ========================================================================== */
-async function dirVincularPlanillaGrado() {
-  const nivel = document.getElementById("pgNivel").value;
-  const grado = document.getElementById("pgGrado").value.trim();
-  const seccion = document.getElementById("pgSeccion").value.trim();
-  const turno = document.getElementById("pgTurno").value;
-  const hoja_nomina = document.getElementById("pgHoja").value.trim();
-  const ci_docente_default = document.getElementById("pgDocDefault").value;
-  const id_planilla = document.getElementById("pgUrl").value.trim();
-
-  if (!grado || !id_planilla) {
-    return toast("Complete Grado y el enlace de Google Sheets.");
-  }
-  if (id_planilla.includes("script.google.com")) {
-    return toast("⚠️ Pegaste el enlace de un Apps Script. Debes pegar el enlace de la hoja de Google Sheets (docs.google.com/spreadsheets/d/...).");
-  }
-
-  toast("⏳ Conectando y estirando nómina de estudiantes...");
-  const res = await apiPostEscuela({
-    action: "vincularPlanillaGrado", nivel, grado, seccion, turno, id_planilla, hoja_nomina, ci_docente_default
-  });
-  if (res.status === "ok") {
-    toast(`✅ ${res.importados} alumnos y ${res.materiasDetectadas.length} materias detectadas desde "${res.hoja}"`);
-    recargarDatosApp();
-  } else {
-    toast("❌ " + (res.mensaje || "No se pudo leer la planilla. Verifique que esté compartida con la cuenta de la escuela."));
-  }
-}
-
-async function dirResincronizarGrado(grado, seccion, turno, id_planilla, hoja_nomina) {
-  toast("⏳ Actualizando nómina desde Google Sheets...");
-  const res = await apiPostEscuela({
-    action: "vincularPlanillaGrado", grado, seccion, turno, id_planilla, hoja_nomina
-  });
-  if (res.status === "ok") {
-    toast(`✅ Padrón actualizado (${res.importados} alumnos)`);
-    recargarDatosApp();
-  } else {
-    toast("❌ " + (res.mensaje || "Error al sincronizar."));
-  }
-}
-
-async function dirCrearDocente() {
-  const ci = document.getElementById("newDocCi").value.trim();
-  const nombre = document.getElementById("newDocNom").value.trim();
-  if (!ci || !nombre) return toast("Complete CI y Nombre del docente.");
-  await apiPostEscuela({
-    action: "adminGuardarDocente", ci, nombre,
-    correo: document.getElementById("newDocCorreo").value.trim(),
-    pin: document.getElementById("newDocPin").value.trim() || "1234",
-    telefono: document.getElementById("newDocTel").value.trim(),
-    rol: document.getElementById("newDocRol").value, estado: "ACTIVO"
-  });
-  toast("✅ Docente guardado");
-  recargarDatosApp();
-}
-
-function dirFiltrarTablaAl() {
-  const q = (document.getElementById("dirBuscarAl")?.value || "").toLowerCase();
-  const lista = (APP.sesion.adminData.alumnos || []).filter(a =>
-    String(a.Apellidos_Nombres).toLowerCase().includes(q) || String(a.CI_Alumno).includes(q)
-  );
-  document.getElementById("dirTablaAlWrap").innerHTML = `
-    <table>
-      <tr><th>CI</th><th>Estudiante</th><th>Curso</th><th>Turno</th><th>Encargado</th><th>Estado</th></tr>
-      ${lista.map(a => `<tr><td>${a.CI_Alumno}</td><td><b>${a.Apellidos_Nombres}</b></td><td>${a.Grado_Curso} "${a.Seccion}"</td><td>${a.Turno}</td><td>${a.Nombre_Encargado || ""}</td><td><span class="pill ${a.Estado === 'ACTIVO' ? 'pill-green' : 'pill-red'}">${a.Estado}</span></td></tr>`).join("")}
-    </table>
-  `;
-}
-
-async function dirEnviarAviso(rolDestino) {
-  const titulo = document.getElementById(rolDestino === "DOCENTES" ? "dirTitDoc" : "dirTitFam").value.trim();
-  const mensaje = document.getElementById(rolDestino === "DOCENTES" ? "dirMsgDoc" : "dirMsgFam").value.trim();
-  if (!titulo || !mensaje) return toast("Complete título y mensaje.");
-  const grado = rolDestino === "FAMILIAS" ? document.getElementById("dirGradoFam").value : "TODOS";
-  const turno = rolDestino === "FAMILIAS" ? document.getElementById("dirTurnoFam").value : "TODOS";
-
-  await apiPostEscuela({
-    action: "publicarComunicado", destinatario_rol: rolDestino, grado, turno, titulo, mensaje,
-    autor: "Dirección — " + APP.sesion.usuario.nombre
-  });
-  toast("✅ Publicado correctamente");
-  recargarDatosApp();
-}
-
-async function dirGuardarMovimiento() {
-  const tipo = document.getElementById("movTipo").value;
-  const ci = document.getElementById("movCi").value.trim();
-  const nombre = document.getElementById("movNombre").value.trim();
-  if (!ci || !nombre) return toast("Complete CI y Apellidos/Nombres.");
-  const estado = (tipo === "ALTA_INGRESO") ? "ACTIVO" : (tipo === "TRASLADO" ? "TRASLADADO" : "RETIRADO");
-
-  await apiPostEscuela({
-    action: "adminGuardarAlumno", ci_alumno: ci, apellidos_nombres: nombre,
-    grado: document.getElementById("movGrado").value.trim(),
-    seccion: document.getElementById("movSeccion").value.trim(),
-    turno: document.getElementById("movTurno").value.trim(),
-    pin_alumno: document.getElementById("movPinAl").value.trim() || "1234",
-    nombre_encargado: document.getElementById("movNomEnc").value.trim(),
-    ci_encargado: document.getElementById("movCiEnc").value.trim(),
-    whatsapp: document.getElementById("movWsp").value.trim(),
-    estado, registrar_movimiento: true, tipo_movimiento: tipo,
-    observacion: document.getElementById("movObs").value.trim()
-  });
-  toast("✅ Movimiento guardado en padrón");
-  recargarDatosApp();
-}
-
-async function dirGuardarAsignacion() {
-  const materia = document.getElementById("asigMateria").value.trim();
-  const grado = document.getElementById("asigGrado").value.trim();
-  if (!materia || !grado) return toast("Complete Grado y Materia.");
-  await apiPostEscuela({
-    action: "adminGuardarAsignacion", nivel: document.getElementById("asigNivel").value,
-    grado, seccion: document.getElementById("asigSeccion").value.trim(),
-    turno: document.getElementById("asigTurno").value.trim(), materia,
-    ci_docente: document.getElementById("asigDocente").value
-  });
-  toast("✅ Materia asignada");
-  recargarDatosApp();
-}
-
-async function dirCambiarEstado(hoja, id, nuevoEstado) {
-  await apiPostEscuela({ action: "adminCambiarEstadoContenido", hoja, id, nuevo_estado: nuevoEstado });
-  toast("✅ Estado actualizado a " + nuevoEstado);
-  recargarDatosApp();
-}
-
-function dirExportarAlumnos() {
-  const filas = [["CI_Alumno", "Apellidos_Nombres", "Grado_Curso", "Seccion", "Turno", "Encargado", "CI_Encargado", "WhatsApp", "Estado"]];
-  (APP.sesion.adminData.alumnos || []).forEach(a => filas.push([a.CI_Alumno, a.Apellidos_Nombres, a.Grado_Curso, a.Seccion, a.Turno, a.Nombre_Encargado, a.CI_Encargado, a.WhatsApp_Encargado, a.Estado]));
-  descargarExcelCSV(`Nomina_MEC_${APP.escuela.id}.csv`, filas);
-}
-
-function dirExportarDocentes() {
-  const filas = [["Grado_Curso", "Seccion", "Turno", "Materia", "CI_Docente"]];
-  (APP.sesion.adminData.todasMaterias || []).forEach(m => filas.push([m.Grado_Curso, m.Seccion, m.Turno, m.Materia, m.CI_Docente]));
-  descargarExcelCSV(`Catedras_${APP.escuela.id}.csv`, filas);
-}
-
-async function dirEjecutarDiag() {
-  const box = document.getElementById("dirDiagBox");
-  box.innerHTML = "Probando enlaces...";
-  const t0 = performance.now();
-  try {
-    const res = await fetch(`${APP.escuela.urlScript}?action=ping&token=${encodeURIComponent(APP.escuela.token || "")}`);
-    const data = await res.json();
-    const ms = Math.round(performance.now() - t0);
-    box.innerHTML = `<span class="pill pill-green">✅ Conectado (${ms} ms)</span><p style="font-size:13px;margin-top:8px">${data.mensaje}</p>`;
-  } catch (e) {
-    box.innerHTML = `<span class="pill pill-red">❌ Error de conexión</span>`;
-  }
-}
+    const okT = (t === "TODOS" || a.Turno
