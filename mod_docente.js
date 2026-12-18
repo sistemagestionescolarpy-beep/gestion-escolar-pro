@@ -4,6 +4,7 @@
  * - Carga rápida de notas en la app (Enter / Flechas) con:
  *   - Botón "Cargar notas actuales" de cualquier columna ACT/PROY
  *   - Envío directo a la Planilla Oficial MEC (ACT/PROY)
+ *   - Transcripción automática del instrumento en la FILA 3 de cada ACT/PROY
  *   - Auditoría automática de cambios (anterior -> nuevo) en LOG_CAMBIOS_NOTAS
  * - Constructor visual de exámenes/tareas (6 tipos de ítems)
  * - Seguimiento detallado por alumno (ver examen resuelto ítem por ítem)
@@ -115,11 +116,11 @@ function renderVistaDocente(sec) {
     c.innerHTML = selectorCursoHTML + `
       <div class="card" style="border-top:4px solid var(--blue)">
         <div class="card-title">📝 Carga Rápida de Notas (Directo a la hoja de la materia)</div>
-        <div class="card-sub">Escriba el puntaje y presione <b>Enter</b> o <b>↓</b> para bajar al siguiente alumno. Use <b>Cargar notas actuales</b> para ajustar un puntaje existente sin afectar al resto del curso. Cada cambio queda registrado para Dirección.</div>
+        <div class="card-sub">Escriba el puntaje y presione <b>Enter</b> o <b>↓</b> para bajar al siguiente alumno. El nombre del instrumento se transcribirá en la <b>fila 3</b> de la columna seleccionada. Cada cambio queda registrado para Dirección.</div>
 
         <div class="grid2" style="margin-bottom:8px">
           <div>
-            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Instrumento / Motivo (opcional)</label>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Instrumento / Motivo (se copia en fila 3)</label>
             <input id="nrInstrumento" class="input" placeholder="Ej: Prueba Escrita 1 / Trabajo extra">
           </div>
           <div>
@@ -1165,7 +1166,7 @@ async function docPublicarCuaderno() {
 }
 
 /* ============================================================================
- * VOLCADO DIRECTO A PLANILLA OFICIAL DEL MEC + AUDITORÍA PARA DIRECCIÓN
+ * VOLCADO DIRECTO A PLANILLA OFICIAL DEL MEC + FILA 3 + AUDITORÍA DIRECCIÓN
  * ========================================================================== */
 
 async function docAbrirModalVolcarOficial(origen) {
@@ -1191,7 +1192,7 @@ async function docAbrirModalVolcarOficial(origen) {
   openModal(`
     <h3 style="color:var(--navy);margin-bottom:6px">📤 Guardar directamente en Planilla Oficial MEC</h3>
     <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">
-      Hoja detectada: <b>${data.hoja}</b> · Los puntajes se escribirán en la fila de cada alumno según su cédula y se registrará la auditoría para Dirección.
+      Hoja detectada: <b>${data.hoja}</b> · Los puntajes se escribirán en la fila de cada alumno según su cédula, el instrumento en la <b>fila 3</b> y se registrará la auditoría para Dirección.
     </p>
     <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">Seleccione la casilla de destino (ACT o PROY):</label>
     <select id="selSlotOficial" class="select" style="margin-bottom:14px">
@@ -1213,11 +1214,13 @@ async function docConfirmarVolcarOficial(origen) {
   const cambiosAudit = [];
   let max_pt = 0;
   let motivo = "Volcado desde App";
+  let instrumentoFila3 = "";
 
   if (origen === "TAREA") {
     const idTar = String(document.getElementById("selTarSeg").value || "").trim();
     const tar = DOC_CTX.curso.tareas.find(t => String(t.ID_Tarea).trim() === idTar);
     max_pt = Number(tar?.Total_Puntos || 0);
+    instrumentoFila3 = String(tar?.Titulo || "").trim();
     motivo = "Tarea: " + (tar?.Titulo || idTar);
     DOC_CTX.curso.entregas.filter(e => String(e.ID_Tarea).trim() === idTar).forEach(e => {
       const ci = String(e.CI_Alumno).replace(/\D/g, "");
@@ -1228,7 +1231,8 @@ async function docConfirmarVolcarOficial(origen) {
     });
   } else if (origen === "RAPIDA") {
     max_pt = Number(document.getElementById("nrTotalPts")?.value || 20);
-    motivo = (document.getElementById("nrInstrumento")?.value || "").trim() || "Carga rápida desde App";
+    instrumentoFila3 = (document.getElementById("nrInstrumento")?.value || "").trim();
+    motivo = instrumentoFila3 || "Carga rápida desde App";
     const esMismaCol = DOC_CTX.colActualRapida && String(DOC_CTX.colActualRapida.col) === String(col_destino);
 
     document.querySelectorAll(".nr-inp-pt").forEach(inp => {
@@ -1248,6 +1252,7 @@ async function docConfirmarVolcarOficial(origen) {
     const idEv = String(document.getElementById("selEval").value || "").trim();
     const ev = DOC_CTX.curso.evaluaciones.find(x => String(x.ID_Eval).trim() === idEv);
     max_pt = Number(ev?.Total_Puntos || 0);
+    instrumentoFila3 = String(ev?.Titulo_Actividad || "").trim();
     motivo = "Evaluación: " + (ev?.Titulo_Actividad || idEv);
     document.querySelectorAll(".nota-inp").forEach(inp => {
       if (inp.value !== "") {
@@ -1269,19 +1274,21 @@ async function docConfirmarVolcarOficial(origen) {
   });
 
   if (res.status === "ok") {
-    // Registra la auditoría en segundo plano para Dirección
-    if (cambiosAudit.length > 0) {
-      apiPostEscuela({
-        action: "registrarCambioNotas",
-        ci_docente: APP.sesion.usuario?.ci || "",
-        nombre_docente: APP.sesion.usuario?.nombre || "",
-        grado_turno: `${asig.Grado_Curso} "${asig.Seccion}" (${asig.Turno})`,
-        materia: asig.Materia,
-        columna_label: col_label,
-        motivo,
-        cambios: cambiosAudit
-      }).catch(() => {});
-    }
+    // Registra la auditoría y transcribe el instrumento en la FILA 3 de la hoja de la materia
+    apiPostEscuela({
+      action: "registrarCambioNotas",
+      ci_docente: APP.sesion.usuario?.ci || "",
+      nombre_docente: APP.sesion.usuario?.nombre || "",
+      grado_turno: `${asig.Grado_Curso} "${asig.Seccion}" (${asig.Turno})`,
+      materia: asig.Materia,
+      hoja_destino: res.hoja || asig.Materia,
+      col_destino: Number(col_destino),
+      columna_label: col_label,
+      instrumento: instrumentoFila3,
+      motivo,
+      cambios: cambiosAudit
+    }).catch(() => {});
+
     toast(`✅ ${res.escritos} puntajes guardados en ${res.hoja} (${col_label})`);
   } else {
     toast("❌ " + (res.mensaje || "No se pudo escribir en la planilla."));
