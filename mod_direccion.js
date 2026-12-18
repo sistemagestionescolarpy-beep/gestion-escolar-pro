@@ -1,8 +1,8 @@
 /**
  * PORTAL DIRECCIÓN (ADMIN) - ARCHIVO COMPLETO
  * Incluye: Planillas Oficiales, Docentes, Alumnos, Accesos de Familias,
- * Aporte ACE, Control de Uniforme (sin duplicar en el día), Movimientos,
- * Comunicados, Reportes MEC y Autodiagnóstico.
+ * Auditoría de Notas (LOG_CAMBIOS_NOTAS), Aporte ACE, Control de Uniforme,
+ * Movimientos, Comunicados, Reportes MEC y Autodiagnóstico.
  */
 
 function iniciarModuloDireccion(data) {
@@ -12,6 +12,7 @@ function iniciarModuloDireccion(data) {
     { id: "docentes", ic: "👩‍🏫", label: "Docentes", sub: "Plantel y cátedras" },
     { id: "alumnos", ic: "👥", label: "Alumnos", sub: "Padrón / exportar" },
     { id: "accesos", ic: "👁️", label: "Accesos familias", sub: "Ingresos a la app" },
+    { id: "auditoriaNotas", ic: "🕵️", label: "Auditoría notas", sub: "Cambios por docente" },
     { id: "uniforme", ic: "👕", label: "Uniforme", sub: "Control diario (sin duplicar)" },
     { id: "aporte", ic: "🤝", label: "Aporte ACE", sub: "Cobro y control" },
     { id: "movimientos", ic: "🎓", label: "Movimientos", sub: "Altas y bajas" },
@@ -51,6 +52,28 @@ function renderVistaDireccion(sec) {
         }).join("") || "<p style='color:var(--muted)'>Vaya a <b>Cursos y planillas</b> para vincular la planilla oficial de su primer grado.</p>"}
       </div>
     `;
+  }
+
+  if (sec === "auditoriaNotas") {
+    c.innerHTML = `
+      <div class="card" style="border-top:4px solid var(--navy)">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <div>
+            <div class="card-title">🕵️ Auditoría de Modificaciones de Notas</div>
+            <div class="card-sub" style="margin:0">Historial completo de todos los puntajes cargados o modificados por los docentes desde la app (<b>LOG_CAMBIOS_NOTAS</b>)</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary" onclick="dirCargarAuditoriaNotas()">🔄 Actualizar</button>
+            <button class="btn btn-success" onclick="dirExportarAuditoriaNotasCSV()">📥 Exportar Excel</button>
+          </div>
+        </div>
+        <input id="audBuscar" class="input" placeholder="🔍 Filtrar por docente, alumno, materia o columna..." onkeyup="dirRenderTablaAuditoriaNotas()" style="margin-bottom:10px">
+        <div id="dirTablaAuditoriaWrap" class="table-wrap">
+          <div style="padding:18px;text-align:center;color:var(--muted)">⏳ Consultando historial de modificaciones...</div>
+        </div>
+      </div>
+    `;
+    dirCargarAuditoriaNotas();
   }
 
   if (sec === "cursos") {
@@ -390,6 +413,80 @@ function renderVistaDireccion(sec) {
       </div>
     `;
   }
+}
+
+/* ============================================================================
+ * AUDITORÍA DE MODIFICACIONES DE NOTAS (LOG_CAMBIOS_NOTAS)
+ * ========================================================================== */
+window._dirAuditoriaNotasData = [];
+
+async function dirCargarAuditoriaNotas() {
+  const wrap = document.getElementById("dirTablaAuditoriaWrap");
+  if (!wrap) return;
+  wrap.innerHTML = `<div style="padding:18px;text-align:center;color:var(--muted)">⏳ Consultando historial de modificaciones...</div>`;
+
+  try {
+    const q = `action=obtenerLogCambiosNotas&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
+    const res = await fetch(`${APP.escuela.urlScript}?${q}`);
+    const data = await res.json();
+    if (data.status !== "ok") {
+      wrap.innerHTML = `<div style="padding:14px;color:#991B1B">❌ ${data.mensaje || "No se pudo cargar el historial."}</div>`;
+      return;
+    }
+    window._dirAuditoriaNotasData = data.registros || [];
+    dirRenderTablaAuditoriaNotas();
+  } catch (e) {
+    wrap.innerHTML = `<div style="padding:14px;color:#991B1B">⚠️ Error de conexión al consultar auditoría de notas.</div>`;
+  }
+}
+
+function dirRenderTablaAuditoriaNotas() {
+  const wrap = document.getElementById("dirTablaAuditoriaWrap");
+  if (!wrap) return;
+  const q = (document.getElementById("audBuscar")?.value || "").toLowerCase().trim();
+  const lista = (window._dirAuditoriaNotasData || []).filter(r =>
+    !q ||
+    String(r.docente || "").toLowerCase().includes(q) ||
+    String(r.alumno || "").toLowerCase().includes(q) ||
+    String(r.materia || "").toLowerCase().includes(q) ||
+    String(r.columna || "").toLowerCase().includes(q) ||
+    String(r.motivo || "").toLowerCase().includes(q)
+  );
+
+  wrap.innerHTML = `
+    <table>
+      <tr>
+        <th>Fecha / Hora</th>
+        <th>Docente</th>
+        <th>Materia / Curso</th>
+        <th>Columna</th>
+        <th>Estudiante</th>
+        <th style="text-align:center">Cambio</th>
+        <th>Motivo</th>
+      </tr>
+      ${lista.map(r => `
+        <tr>
+          <td style="white-space:nowrap">${r.fecha || "-"}</td>
+          <td><b>${r.docente || "-"}</b><br><small style="color:var(--muted)">CI: ${r.ciDocente || "-"}</small></td>
+          <td><b>${r.materia || "-"}</b><br><small style="color:var(--muted)">${r.gradoTurno || "-"}</small></td>
+          <td><span class="pill pill-blue">${r.columna || "-"}</span></td>
+          <td><b>${r.alumno || "-"}</b><br><small style="color:var(--muted)">CI: ${r.ciAlumno || "-"}</small></td>
+          <td style="text-align:center;white-space:nowrap">
+            <span style="color:var(--muted)">${r.anterior}</span> → <span class="pill pill-green">${r.nuevo}</span>
+          </td>
+          <td><small>${r.motivo || "-"}</small></td>
+        </tr>
+      `).join("") || `<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:16px">Aún no se registran modificaciones de notas.</td></tr>`}
+    </table>
+  `;
+}
+
+function dirExportarAuditoriaNotasCSV() {
+  const filas = [["Fecha_Hora", "CI_Docente", "Docente", "Grado_Turno", "Materia", "Columna", "CI_Alumno", "Estudiante", "Puntaje_Anterior", "Puntaje_Nuevo", "Motivo"]];
+  (window._dirAuditoriaNotasData || []).forEach(r => {
+    filas.push([r.fecha, r.ciDocente, r.docente, r.gradoTurno, r.materia, r.columna, r.ciAlumno, r.alumno, r.anterior, r.nuevo, r.motivo]);
+  });
+  descargarExcelCSV(`Auditoria_Notas_${APP.escuela.id}.csv`, filas);
 }
 
 /* ============================================================================

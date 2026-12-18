@@ -1,19 +1,23 @@
 /**
  * PORTAL DOCENTES (mod_docente.js) - ARCHIVO COMPLETO
  * Incluye:
- * - Carga rápida de notas en la app (Enter / Flechas) con envío DIRECTO a la Planilla Oficial MEC (ACT/PROY)
+ * - Carga rápida de notas en la app (Enter / Flechas) con:
+ *   - Botón "Cargar notas actuales" de cualquier columna ACT/PROY
+ *   - Envío directo a la Planilla Oficial MEC (ACT/PROY)
+ *   - Auditoría automática de cambios (anterior -> nuevo) en LOG_CAMBIOS_NOTAS
  * - Constructor visual de exámenes/tareas (6 tipos de ítems)
  * - Seguimiento detallado por alumno (ver examen resuelto ítem por ítem)
  * - Revisión y asignación de puntaje a Respuestas Breves y Fotos de Cuaderno
- * - Volcado directo de puntajes finales a la Planilla Oficial del MEC (ACT / PROY)
- * - Control diario de Uniforme compartido con Dirección (sin duplicar por día en REGISTRO_UNIFORME)
+ * - Control diario de Uniforme compartido con Dirección (sin duplicar por día)
  * - Registro de Aporte Voluntario ACE (Pago Total / Pago Parcial / Pendiente)
  */
 
 window.DOC_CTX = {
   asig: null,
   curso: { alumnos: [], evaluaciones: [], calificaciones: [], tareas: [], entregas: [], informes: [], mensajes: [] },
-  builder: null
+  builder: null,
+  notasPreviasRapida: {},
+  colActualRapida: null
 };
 
 const TIPOS_ITEM_360 = [
@@ -53,6 +57,8 @@ function iniciarModuloDocente(data) {
 async function cargarCursoDocente(idx) {
   const asig = APP.sesion.asignaciones[idx];
   DOC_CTX.asig = asig;
+  DOC_CTX.notasPreviasRapida = {};
+  DOC_CTX.colActualRapida = null;
   const q = `action=getDatosCursoDocente&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&ci_docente=${encodeURIComponent(APP.sesion.usuario.ci)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
   const res = await fetch(`${APP.escuela.urlScript}?${q}`);
   DOC_CTX.curso = await res.json();
@@ -109,12 +115,12 @@ function renderVistaDocente(sec) {
     c.innerHTML = selectorCursoHTML + `
       <div class="card" style="border-top:4px solid var(--blue)">
         <div class="card-title">📝 Carga Rápida de Notas (Directo a la hoja de la materia)</div>
-        <div class="card-sub">Escriba el puntaje y presione <b>Enter</b> o <b>↓</b> para bajar al siguiente alumno. Al guardar, se escribe directo en la casilla <b>ACT / PROY</b> de la materia.</div>
+        <div class="card-sub">Escriba el puntaje y presione <b>Enter</b> o <b>↓</b> para bajar al siguiente alumno. Use <b>Cargar notas actuales</b> para ajustar un puntaje existente sin afectar al resto del curso. Cada cambio queda registrado para Dirección.</div>
 
         <div class="grid2" style="margin-bottom:8px">
           <div>
-            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Instrumento / Evaluación (opcional)</label>
-            <input id="nrInstrumento" class="input" placeholder="Ej: Prueba Escrita 1 / Trabajo Práctico">
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Instrumento / Motivo (opcional)</label>
+            <input id="nrInstrumento" class="input" placeholder="Ej: Prueba Escrita 1 / Trabajo extra">
           </div>
           <div>
             <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Total de puntos</label>
@@ -122,7 +128,10 @@ function renderVistaDocente(sec) {
           </div>
         </div>
 
+        <div id="nrBannerCol" style="display:none;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;color:#1E3A8A"></div>
+
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button class="btn btn-primary" onclick="docAbrirModalCargarActuales()">👁️ Cargar notas actuales</button>
           <button class="btn btn-success" onclick="docAbrirModalVolcarOficial('RAPIDA')">📤 Guardar en Planilla Oficial MEC (ACT/PROY)</button>
           <button class="btn btn-ghost" onclick="docCompletarVaciosCero()">0️⃣ Completar vacíos con 0</button>
         </div>
@@ -417,7 +426,7 @@ function renderVistaDocente(sec) {
 }
 
 /* ============================================================================
- * CARGA RÁPIDA DE NOTAS (CON SALTO POR ENTER / FLECHAS)
+ * CARGA RÁPIDA DE NOTAS + CARGAR NOTAS ACTUALES (CON SALTO POR ENTER)
  * ========================================================================== */
 function docRenderListaNotasRapida() {
   const wrap = document.getElementById("docTablaNotasWrap");
@@ -465,6 +474,83 @@ function docRenderListaNotasRapida() {
       `).join("") || `<tr><td colspan="4" style="padding:14px;text-align:center;color:var(--muted)">No hay estudiantes activos en este curso.</td></tr>`}
     </table>
   `;
+}
+
+async function docAbrirModalCargarActuales() {
+  const asig = DOC_CTX.asig;
+  toast("⏳ Leyendo columnas de la planilla oficial...");
+  const q = `action=getSlotsOficial&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&token=${encodeURIComponent(APP.escuela.token || "")}`;
+  const res = await fetch(`${APP.escuela.urlScript}?${q}`);
+  const data = await res.json();
+
+  if (data.status !== "ok") {
+    return toast("⚠️ " + (data.mensaje || "Planilla oficial no vinculada."));
+  }
+
+  openModal(`
+    <h3 style="color:var(--navy);margin-bottom:6px">👁️ Cargar notas actuales de la planilla</h3>
+    <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">
+      Hoja detectada: <b>${data.hoja}</b> · Elija la columna para traer los puntajes actuales y corregir solo al estudiante que necesite.
+    </p>
+    <select id="selSlotCargarActual" class="select" style="margin-bottom:14px">
+      ${data.slots.map(s => `<option value="${s.col}" data-label="${docEsc_(s.label)}" data-max="${s.maxPt || 20}">${s.label} — Máx actual: ${s.maxPt} pts (${s.cargados} notas)</option>`).join("")}
+    </select>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-primary" onclick="docConfirmarCargarActuales('${docEsc_(data.hoja)}')">⬇️ Traer notas</button>
+    </div>
+  `);
+}
+
+async function docConfirmarCargarActuales(hoja) {
+  const sel = document.getElementById("selSlotCargarActual");
+  const col = sel.value;
+  const opt = sel.options[sel.selectedIndex];
+  const label = opt.dataset.label || ("Columna " + col);
+  const maxPt = Number(opt.dataset.max || 0);
+
+  closeModal();
+  toast("⏳ Cargando puntajes actuales...");
+  const q = `action=getNotasColumnaOficial&hoja=${encodeURIComponent(hoja)}&col=${encodeURIComponent(col)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
+  const res = await fetch(`${APP.escuela.urlScript}?${q}`);
+  const data = await res.json();
+
+  if (data.status !== "ok") {
+    return toast("❌ " + (data.mensaje || "No se pudieron leer las notas actuales."));
+  }
+
+  DOC_CTX.notasPreviasRapida = data.notas || {};
+  DOC_CTX.colActualRapida = { col, label, hoja: data.hoja };
+
+  if (maxPt > 0) {
+    const inpMax = document.getElementById("nrTotalPts");
+    if (inpMax) inpMax.value = maxPt;
+    docActualizarMaxPuntajes();
+  }
+
+  let cargados = 0;
+  document.querySelectorAll("#docTablaNotasWrap tr[data-ci]").forEach(tr => {
+    const ci = String(tr.dataset.ci).replace(/\D/g, "");
+    const inp = document.getElementById(`nrPts_${tr.dataset.ci}`);
+    const chk = document.getElementById(`nrAus_${tr.dataset.ci}`);
+    if (!inp) return;
+    if (chk) chk.checked = false;
+    inp.disabled = false;
+    if (data.notas && data.notas[ci] !== undefined) {
+      inp.value = data.notas[ci];
+      cargados++;
+    } else {
+      inp.value = "";
+    }
+  });
+
+  const banner = document.getElementById("nrBannerCol");
+  if (banner) {
+    banner.style.display = "block";
+    banner.innerHTML = `📌 Editando actualmente: <b>${label}</b> (${cargados} nota(s) cargadas de <b>${data.hoja}</b>). Al guardar, solo se registrarán en auditoría los alumnos cuyos puntajes cambien.`;
+  }
+
+  toast(`✅ ${cargados} nota(s) cargadas desde ${label}`);
 }
 
 function docNavegarNota(e, idxActual) {
@@ -1079,8 +1165,7 @@ async function docPublicarCuaderno() {
 }
 
 /* ============================================================================
- * VOLCADO DIRECTO A PLANILLA OFICIAL DEL MEC (ACT 1..12 / PROY 1..4)
- * Funciona para: TAREA, EVAL y RAPIDA (Carga Rápida de Notas)
+ * VOLCADO DIRECTO A PLANILLA OFICIAL DEL MEC + AUDITORÍA PARA DIRECCIÓN
  * ========================================================================== */
 
 async function docAbrirModalVolcarOficial(origen) {
@@ -1101,14 +1186,16 @@ async function docAbrirModalVolcarOficial(origen) {
     return toast("⚠️ " + (data.mensaje || "Planilla oficial no vinculada."));
   }
 
+  const colDef = DOC_CTX.colActualRapida ? String(DOC_CTX.colActualRapida.col) : "";
+
   openModal(`
     <h3 style="color:var(--navy);margin-bottom:6px">📤 Guardar directamente en Planilla Oficial MEC</h3>
     <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">
-      Hoja detectada: <b>${data.hoja}</b> · Los puntajes se escribirán en la fila de cada alumno según su cédula.
+      Hoja detectada: <b>${data.hoja}</b> · Los puntajes se escribirán en la fila de cada alumno según su cédula y se registrará la auditoría para Dirección.
     </p>
     <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">Seleccione la casilla de destino (ACT o PROY):</label>
     <select id="selSlotOficial" class="select" style="margin-bottom:14px">
-      ${data.slots.map(s => `<option value="${s.col}">${s.label} — Máx actual: ${s.maxPt} pts (${s.cargados} notas)</option>`).join("")}
+      ${data.slots.map(s => `<option value="${s.col}" data-label="${docEsc_(s.label)}" ${String(s.col) === colDef ? "selected" : ""}>${s.label} — Máx actual: ${s.maxPt} pts (${s.cargados} notas)</option>`).join("")}
     </select>
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
@@ -1118,32 +1205,58 @@ async function docAbrirModalVolcarOficial(origen) {
 }
 
 async function docConfirmarVolcarOficial(origen) {
-  const col_destino = document.getElementById("selSlotOficial").value;
+  const selSlot = document.getElementById("selSlotOficial");
+  const col_destino = selSlot.value;
+  const col_label = selSlot.options[selSlot.selectedIndex]?.dataset?.label || ("Columna " + col_destino);
   const asig = DOC_CTX.asig;
   const notas_por_ci = {};
+  const cambiosAudit = [];
   let max_pt = 0;
+  let motivo = "Volcado desde App";
 
   if (origen === "TAREA") {
     const idTar = String(document.getElementById("selTarSeg").value || "").trim();
     const tar = DOC_CTX.curso.tareas.find(t => String(t.ID_Tarea).trim() === idTar);
     max_pt = Number(tar?.Total_Puntos || 0);
+    motivo = "Tarea: " + (tar?.Titulo || idTar);
     DOC_CTX.curso.entregas.filter(e => String(e.ID_Tarea).trim() === idTar).forEach(e => {
-      notas_por_ci[String(e.CI_Alumno).replace(/\D/g, "")] = Number(e.Puntaje_Obtenido || 0);
+      const ci = String(e.CI_Alumno).replace(/\D/g, "");
+      const pt = Number(e.Puntaje_Obtenido || 0);
+      notas_por_ci[ci] = pt;
+      const al = DOC_CTX.curso.alumnos.find(a => String(a.CI_Alumno).replace(/\D/g, "") === ci);
+      cambiosAudit.push({ ci_alumno: ci, nombre_alumno: al?.Apellidos_Nombres || ci, puntaje_anterior: "—", puntaje_nuevo: pt });
     });
   } else if (origen === "RAPIDA") {
     max_pt = Number(document.getElementById("nrTotalPts")?.value || 20);
+    motivo = (document.getElementById("nrInstrumento")?.value || "").trim() || "Carga rápida desde App";
+    const esMismaCol = DOC_CTX.colActualRapida && String(DOC_CTX.colActualRapida.col) === String(col_destino);
+
     document.querySelectorAll(".nr-inp-pt").forEach(inp => {
       if (inp.disabled || inp.value === "") return;
       const tr = inp.closest("tr[data-ci]");
       if (!tr) return;
-      notas_por_ci[String(tr.dataset.ci).replace(/\D/g, "")] = Number(inp.value);
+      const ci = String(tr.dataset.ci).replace(/\D/g, "");
+      const nuevo = Number(inp.value);
+      notas_por_ci[ci] = nuevo;
+
+      const prev = esMismaCol && DOC_CTX.notasPreviasRapida[ci] !== undefined ? Number(DOC_CTX.notasPreviasRapida[ci]) : "—";
+      if (prev === "—" || prev !== nuevo) {
+        cambiosAudit.push({ ci_alumno: ci, nombre_alumno: tr.dataset.nombre || ci, puntaje_anterior: prev, puntaje_nuevo: nuevo });
+      }
     });
   } else {
     const idEv = String(document.getElementById("selEval").value || "").trim();
     const ev = DOC_CTX.curso.evaluaciones.find(x => String(x.ID_Eval).trim() === idEv);
     max_pt = Number(ev?.Total_Puntos || 0);
+    motivo = "Evaluación: " + (ev?.Titulo_Actividad || idEv);
     document.querySelectorAll(".nota-inp").forEach(inp => {
-      if (inp.value !== "") notas_por_ci[String(inp.dataset.ci).replace(/\D/g, "")] = Number(inp.value);
+      if (inp.value !== "") {
+        const ci = String(inp.dataset.ci).replace(/\D/g, "");
+        const pt = Number(inp.value);
+        notas_por_ci[ci] = pt;
+        const al = DOC_CTX.curso.alumnos.find(a => String(a.CI_Alumno).replace(/\D/g, "") === ci);
+        cambiosAudit.push({ ci_alumno: ci, nombre_alumno: al?.Apellidos_Nombres || ci, puntaje_anterior: "—", puntaje_nuevo: pt });
+      }
     });
   }
 
@@ -1156,7 +1269,20 @@ async function docConfirmarVolcarOficial(origen) {
   });
 
   if (res.status === "ok") {
-    toast(`✅ ${res.escritos} puntajes guardados en ${res.hoja} (Columna ${res.colLetra})`);
+    // Registra la auditoría en segundo plano para Dirección
+    if (cambiosAudit.length > 0) {
+      apiPostEscuela({
+        action: "registrarCambioNotas",
+        ci_docente: APP.sesion.usuario?.ci || "",
+        nombre_docente: APP.sesion.usuario?.nombre || "",
+        grado_turno: `${asig.Grado_Curso} "${asig.Seccion}" (${asig.Turno})`,
+        materia: asig.Materia,
+        columna_label: col_label,
+        motivo,
+        cambios: cambiosAudit
+      }).catch(() => {});
+    }
+    toast(`✅ ${res.escritos} puntajes guardados en ${res.hoja} (${col_label})`);
   } else {
     toast("❌ " + (res.mensaje || "No se pudo escribir en la planilla."));
   }
