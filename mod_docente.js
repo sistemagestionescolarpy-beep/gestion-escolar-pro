@@ -1,7 +1,7 @@
 /**
  * PORTAL DOCENTES (mod_docente.js) - ARCHIVO COMPLETO
  * Incluye:
- * - Carga rápida de notas en la app (Enter / Flechas) sin abrir Google Sheets
+ * - Carga rápida de notas en la app (Enter / Flechas) con envío DIRECTO a la Planilla Oficial MEC (ACT/PROY)
  * - Constructor visual de exámenes/tareas (6 tipos de ítems)
  * - Seguimiento detallado por alumno (ver examen resuelto ítem por ítem)
  * - Revisión y asignación de puntaje a Respuestas Breves y Fotos de Cuaderno
@@ -29,7 +29,7 @@ function iniciarModuloDocente(data) {
   const items = [
     { id: "panel", ic: "📊", label: "Panel", sub: "Resumen y curso" },
     { id: "asistencia", ic: "✅", label: "Asistencia", sub: "Toma de lista" },
-    { id: "notasRapida", ic: "📝", label: "Carga rápida", sub: "Notas sin planilla" },
+    { id: "notasRapida", ic: "📝", label: "Carga rápida", sub: "Directo a Planilla MEC" },
     { id: "tareas", ic: "✨", label: "Tareas y Exámenes", sub: "Crear, revisar y volcar" },
     { id: "cotejo", ic: "☑️", label: "Lista de cotejo", sub: "10 indicadores" },
     { id: "notas", ic: "📈", label: "Calificaciones", sub: "Puntajes y Planilla MEC" },
@@ -108,34 +108,22 @@ function renderVistaDocente(sec) {
   if (sec === "notasRapida") {
     c.innerHTML = selectorCursoHTML + `
       <div class="card" style="border-top:4px solid var(--blue)">
-        <div class="card-title">📝 Carga Rápida de Notas (Sin abrir Google Sheets)</div>
-        <div class="card-sub">Escriba el puntaje y presione <b>Enter</b> o <b>↓</b> para bajar al siguiente estudiante. Los datos se guardan en <b>NOTAS_CARGA_APP</b>.</div>
+        <div class="card-title">📝 Carga Rápida de Notas (Directo a la hoja de la materia)</div>
+        <div class="card-sub">Escriba el puntaje y presione <b>Enter</b> o <b>↓</b> para bajar al siguiente alumno. Al guardar, se escribe directo en la casilla <b>ACT / PROY</b> de la materia.</div>
 
         <div class="grid2" style="margin-bottom:8px">
           <div>
-            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Instrumento / Evaluación</label>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Instrumento / Evaluación (opcional)</label>
             <input id="nrInstrumento" class="input" placeholder="Ej: Prueba Escrita 1 / Trabajo Práctico">
-          </div>
-          <div>
-            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Etapa</label>
-            <select id="nrEtapa" class="select">
-              <option value="1.ª Etapa">1.ª Etapa</option>
-              <option value="2.ª Etapa">2.ª Etapa</option>
-              <option value="Complementaria">Complementaria</option>
-            </select>
           </div>
           <div>
             <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Total de puntos</label>
             <input id="nrTotalPts" type="number" min="1" class="input" value="20" oninput="docActualizarMaxPuntajes()">
           </div>
-          <div>
-            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Fecha</label>
-            <input id="nrFecha" type="date" class="input" value="${hoy}">
-          </div>
         </div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-          <button class="btn btn-success" onclick="docGuardarNotasRapida()">💾 Guardar evaluación</button>
+          <button class="btn btn-success" onclick="docAbrirModalVolcarOficial('RAPIDA')">📤 Guardar en Planilla Oficial MEC (ACT/PROY)</button>
           <button class="btn btn-ghost" onclick="docCompletarVaciosCero()">0️⃣ Completar vacíos con 0</button>
         </div>
 
@@ -523,59 +511,6 @@ function docCompletarVaciosCero() {
     if (!inp.disabled && inp.value === "") inp.value = "0";
   });
   toast("0️⃣ Casillas vacías completadas con 0");
-}
-
-async function docGuardarNotasRapida() {
-  const asig = DOC_CTX.asig;
-  const instrumento = (document.getElementById("nrInstrumento")?.value || "").trim();
-  const etapa = document.getElementById("nrEtapa")?.value || "1.ª Etapa";
-  const totalPts = Number(document.getElementById("nrTotalPts")?.value || 0);
-  const fecha = document.getElementById("nrFecha")?.value || new Date().toISOString().split("T")[0];
-
-  if (!asig) return toast("⚠️ Seleccione un curso y materia.");
-  if (!instrumento) return toast("⚠️ Escriba el nombre del instrumento (Ej: Prueba Escrita 1).");
-  if (!totalPts || totalPts <= 0) return toast("⚠️ Indique el total de puntos.");
-
-  const filas = [];
-  document.querySelectorAll("#docTablaNotasWrap tr[data-ci]").forEach(tr => {
-    const ci = tr.dataset.ci;
-    const aus = document.getElementById(`nrAus_${ci}`)?.checked || false;
-    const valRaw = document.getElementById(`nrPts_${ci}`)?.value;
-    if (!aus && valRaw === "") return;
-
-    filas.push({
-      ci_alumno: ci,
-      nombre_alumno: tr.dataset.nombre,
-      puntaje: aus ? "AUS" : Number(valRaw),
-      total_puntos: totalPts,
-      ausente: aus
-    });
-  });
-
-  if (filas.length === 0) {
-    return toast("⚠️ Cargue al menos un puntaje o marque ausente antes de guardar.");
-  }
-
-  toast(`⏳ Guardando ${filas.length} nota(s)...`);
-  const res = await apiPostEscuela({
-    action: "guardarEvaluacionRapida",
-    fecha,
-    etapa,
-    grado: asig.Grado_Curso,
-    seccion: asig.Seccion,
-    turno: asig.Turno,
-    materia: asig.Materia,
-    instrumento,
-    total_puntos: totalPts,
-    ci_docente: APP.sesion.usuario?.ci || "",
-    registros: filas
-  });
-
-  if (res.status === "ok") {
-    toast(`✅ Evaluación "${instrumento}" guardada en NOTAS_CARGA_APP (${filas.length} alumnos)`);
-  } else {
-    toast("❌ " + (res.mensaje || "No se pudo guardar la evaluación."));
-  }
 }
 
 /* ============================================================================
@@ -1145,10 +1080,18 @@ async function docPublicarCuaderno() {
 
 /* ============================================================================
  * VOLCADO DIRECTO A PLANILLA OFICIAL DEL MEC (ACT 1..12 / PROY 1..4)
+ * Funciona para: TAREA, EVAL y RAPIDA (Carga Rápida de Notas)
  * ========================================================================== */
 
 async function docAbrirModalVolcarOficial(origen) {
   const asig = DOC_CTX.asig;
+  if (origen === "RAPIDA") {
+    const cargados = Array.from(document.querySelectorAll(".nr-inp-pt")).filter(inp => !inp.disabled && inp.value !== "").length;
+    if (cargados === 0) {
+      return toast("⚠️ Escriba al menos un puntaje antes de guardar en la planilla.");
+    }
+  }
+
   toast("⏳ Leyendo columnas de la planilla oficial del MEC...");
   const q = `action=getSlotsOficial&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&token=${encodeURIComponent(APP.escuela.token || "")}`;
   const res = await fetch(`${APP.escuela.urlScript}?${q}`);
@@ -1186,6 +1129,14 @@ async function docConfirmarVolcarOficial(origen) {
     max_pt = Number(tar?.Total_Puntos || 0);
     DOC_CTX.curso.entregas.filter(e => String(e.ID_Tarea).trim() === idTar).forEach(e => {
       notas_por_ci[String(e.CI_Alumno).replace(/\D/g, "")] = Number(e.Puntaje_Obtenido || 0);
+    });
+  } else if (origen === "RAPIDA") {
+    max_pt = Number(document.getElementById("nrTotalPts")?.value || 20);
+    document.querySelectorAll(".nr-inp-pt").forEach(inp => {
+      if (inp.disabled || inp.value === "") return;
+      const tr = inp.closest("tr[data-ci]");
+      if (!tr) return;
+      notas_por_ci[String(tr.dataset.ci).replace(/\D/g, "")] = Number(inp.value);
     });
   } else {
     const idEv = String(document.getElementById("selEval").value || "").trim();
