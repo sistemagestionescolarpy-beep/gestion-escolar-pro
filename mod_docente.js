@@ -1,6 +1,7 @@
 /**
- * PORTAL DOCENTES (mod_docente.js) - ARCHIVO COMPLETO
+ * PORTAL DOCENTES (mod_docente.js) - ARCHIVO COMPLETO (CON 2 ETAPAS E1/E2)
  * Incluye:
+ * - Selector de etapa del año lectivo (1.ª Etapa E1 / 2.ª Etapa E2)
  * - Carga rápida de notas en la app (Enter / Flechas) con:
  *   - Botón "Cargar notas actuales" de cualquier columna ACT/PROY
  *   - Envío directo a la Planilla Oficial MEC (ACT/PROY)
@@ -18,7 +19,8 @@ window.DOC_CTX = {
   curso: { alumnos: [], evaluaciones: [], calificaciones: [], tareas: [], entregas: [], informes: [], mensajes: [] },
   builder: null,
   notasPreviasRapida: {},
-  colActualRapida: null
+  colActualRapida: null,
+  etapaActual: "E1"
 };
 
 const TIPOS_ITEM_360 = [
@@ -69,6 +71,23 @@ function docEsc_(s) {
   return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
+function docGetEtapaActiva_() {
+  const sel = document.getElementById("nrEtapa");
+  if (sel && sel.value) {
+    DOC_CTX.etapaActual = sel.value;
+    return sel.value;
+  }
+  return DOC_CTX.etapaActual || "E1";
+}
+
+function docCambiarEtapaRapida(val) {
+  DOC_CTX.etapaActual = val || "E1";
+  DOC_CTX.colActualRapida = null;
+  DOC_CTX.notasPreviasRapida = {};
+  const b = document.getElementById("nrBannerCol");
+  if (b) b.style.display = "none";
+}
+
 function renderVistaDocente(sec) {
   const c = document.getElementById("appContent");
   const asigs = APP.sesion.asignaciones || [];
@@ -113,10 +132,19 @@ function renderVistaDocente(sec) {
   }
 
   if (sec === "notasRapida") {
+    const etapaSel = DOC_CTX.etapaActual || "E1";
     c.innerHTML = selectorCursoHTML + `
       <div class="card" style="border-top:4px solid var(--blue)">
         <div class="card-title">📝 Carga Rápida de Notas (Directo a la hoja de la materia)</div>
         <div class="card-sub">Escriba el puntaje y presione <b>Enter</b> o <b>↓</b> para bajar al siguiente alumno. El nombre del instrumento se transcribirá en la <b>fila 3</b> de la columna seleccionada. Cada cambio queda registrado para Dirección.</div>
+
+        <div style="margin-bottom:8px">
+          <label style="font-size:11.5px;font-weight:700;color:var(--navy)">Etapa del año lectivo</label>
+          <select id="nrEtapa" class="select" onchange="docCambiarEtapaRapida(this.value)">
+            <option value="E1" ${etapaSel === "E1" ? "selected" : ""}>1.ª Etapa (Feb–Jun)</option>
+            <option value="E2" ${etapaSel === "E2" ? "selected" : ""}>2.ª Etapa (Jul–Nov)</option>
+          </select>
+        </div>
 
         <div class="grid2" style="margin-bottom:8px">
           <div>
@@ -479,8 +507,9 @@ function docRenderListaNotasRapida() {
 
 async function docAbrirModalCargarActuales() {
   const asig = DOC_CTX.asig;
+  const etapa = docGetEtapaActiva_();
   toast("⏳ Leyendo columnas de la planilla oficial...");
-  const q = `action=getSlotsOficial&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&token=${encodeURIComponent(APP.escuela.token || "")}`;
+  const q = `action=getSlotsOficial&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&etapa=${encodeURIComponent(etapa)}&token=${encodeURIComponent(APP.escuela.token || "")}`;
   const res = await fetch(`${APP.escuela.urlScript}?${q}`);
   const data = await res.json();
 
@@ -491,7 +520,7 @@ async function docAbrirModalCargarActuales() {
   openModal(`
     <h3 style="color:var(--navy);margin-bottom:6px">👁️ Cargar notas actuales de la planilla</h3>
     <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">
-      Hoja detectada: <b>${data.hoja}</b> · Elija la columna para traer los puntajes actuales y corregir solo al estudiante que necesite.
+      Hoja detectada: <b>${data.hoja}</b> · Etapa: <b>${etapa}</b> · Elija la columna para traer los puntajes actuales y corregir solo al estudiante que necesite.
     </p>
     <select id="selSlotCargarActual" class="select" style="margin-bottom:14px">
       ${data.slots.map(s => `<option value="${s.col}" data-label="${docEsc_(s.label)}" data-max="${s.maxPt || 20}">${s.label} — Máx actual: ${s.maxPt} pts (${s.cargados} notas)</option>`).join("")}
@@ -509,10 +538,11 @@ async function docConfirmarCargarActuales(hoja) {
   const opt = sel.options[sel.selectedIndex];
   const label = opt.dataset.label || ("Columna " + col);
   const maxPt = Number(opt.dataset.max || 0);
+  const etapa = docGetEtapaActiva_();
 
   closeModal();
   toast("⏳ Cargando puntajes actuales...");
-  const q = `action=getNotasColumnaOficial&hoja=${encodeURIComponent(hoja)}&col=${encodeURIComponent(col)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
+  const q = `action=getNotasColumnaOficial&hoja=${encodeURIComponent(hoja)}&etapa=${encodeURIComponent(etapa)}&col=${encodeURIComponent(col)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
   const res = await fetch(`${APP.escuela.urlScript}?${q}`);
   const data = await res.json();
 
@@ -521,7 +551,7 @@ async function docConfirmarCargarActuales(hoja) {
   }
 
   DOC_CTX.notasPreviasRapida = data.notas || {};
-  DOC_CTX.colActualRapida = { col, label, hoja: data.hoja };
+  DOC_CTX.colActualRapida = { col, label, hoja: data.hoja, etapa };
 
   if (maxPt > 0) {
     const inpMax = document.getElementById("nrTotalPts");
@@ -1171,6 +1201,8 @@ async function docPublicarCuaderno() {
 
 async function docAbrirModalVolcarOficial(origen) {
   const asig = DOC_CTX.asig;
+  const etapa = docGetEtapaActiva_();
+
   if (origen === "RAPIDA") {
     const cargados = Array.from(document.querySelectorAll(".nr-inp-pt")).filter(inp => !inp.disabled && inp.value !== "").length;
     if (cargados === 0) {
@@ -1179,7 +1211,7 @@ async function docAbrirModalVolcarOficial(origen) {
   }
 
   toast("⏳ Leyendo columnas de la planilla oficial del MEC...");
-  const q = `action=getSlotsOficial&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&token=${encodeURIComponent(APP.escuela.token || "")}`;
+  const q = `action=getSlotsOficial&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&etapa=${encodeURIComponent(etapa)}&token=${encodeURIComponent(APP.escuela.token || "")}`;
   const res = await fetch(`${APP.escuela.urlScript}?${q}`);
   const data = await res.json();
 
@@ -1192,7 +1224,7 @@ async function docAbrirModalVolcarOficial(origen) {
   openModal(`
     <h3 style="color:var(--navy);margin-bottom:6px">📤 Guardar directamente en Planilla Oficial MEC</h3>
     <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">
-      Hoja detectada: <b>${data.hoja}</b> · Los puntajes se escribirán en la fila de cada alumno según su cédula, el instrumento en la <b>fila 3</b> y se registrará la auditoría para Dirección.
+      Hoja detectada: <b>${data.hoja}</b> · Etapa: <b>${etapa}</b> · Los puntajes se escribirán en la fila de cada alumno según su cédula, el instrumento en la <b>fila 3</b> y se registrará la auditoría para Dirección.
     </p>
     <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">Seleccione la casilla de destino (ACT o PROY):</label>
     <select id="selSlotOficial" class="select" style="margin-bottom:14px">
@@ -1210,6 +1242,7 @@ async function docConfirmarVolcarOficial(origen) {
   const col_destino = selSlot.value;
   const col_label = selSlot.options[selSlot.selectedIndex]?.dataset?.label || ("Columna " + col_destino);
   const asig = DOC_CTX.asig;
+  const etapa = docGetEtapaActiva_();
   const notas_por_ci = {};
   const cambiosAudit = [];
   let max_pt = 0;
@@ -1233,7 +1266,7 @@ async function docConfirmarVolcarOficial(origen) {
     max_pt = Number(document.getElementById("nrTotalPts")?.value || 20);
     instrumentoFila3 = (document.getElementById("nrInstrumento")?.value || "").trim();
     motivo = instrumentoFila3 || "Carga rápida desde App";
-    const esMismaCol = DOC_CTX.colActualRapida && String(DOC_CTX.colActualRapida.col) === String(col_destino);
+    const esMismaCol = DOC_CTX.colActualRapida && String(DOC_CTX.colActualRapida.col) === String(col_destino) && DOC_CTX.colActualRapida.etapa === etapa;
 
     document.querySelectorAll(".nr-inp-pt").forEach(inp => {
       if (inp.disabled || inp.value === "") return;
@@ -1270,7 +1303,7 @@ async function docConfirmarVolcarOficial(origen) {
   const res = await apiPostEscuela({
     action: "volcarNotasAOficial",
     grado: asig.Grado_Curso, seccion: asig.Seccion, turno: asig.Turno,
-    materia: asig.Materia, col_destino, max_pt, notas_por_ci
+    materia: asig.Materia, etapa, col_destino, max_pt, notas_por_ci
   });
 
   if (res.status === "ok") {
@@ -1281,6 +1314,7 @@ async function docConfirmarVolcarOficial(origen) {
       nombre_docente: APP.sesion.usuario?.nombre || "",
       grado_turno: `${asig.Grado_Curso} "${asig.Seccion}" (${asig.Turno})`,
       materia: asig.Materia,
+      etapa,
       hoja_destino: res.hoja || asig.Materia,
       col_destino: Number(col_destino),
       columna_label: col_label,
