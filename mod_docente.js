@@ -4,7 +4,10 @@
  * - Selector de etapa del año lectivo (1.ª Etapa E1 / 2.ª Etapa E2)
  * - Bloqueo automático (disabled) de columnas que ya tienen puntajes guardados
  *   al guardar en Planilla Oficial MEC (ACT/PROY)
- * - Lista de cotejo (10 indicadores) con creación y grilla interactiva de calificación
+ * - Lista de cotejo (10 indicadores):
+ *   - Pegar indicadores en bloque desde Excel / Google Sheets (uno por línea)
+ *   - Creación + recarga automática + grilla interactiva I1..I10
+ *   - Guardado en la App y envío directo a Planilla Oficial MEC (ACT/PROY)
  * - Carga rápida de notas en la app (Enter / Flechas) con:
  *   - Botón "Cargar notas actuales" de cualquier columna ACT/PROY
  *   - Envío directo a la Planilla Oficial MEC (ACT/PROY)
@@ -278,12 +281,22 @@ function renderVistaDocente(sec) {
     c.innerHTML = selectorCursoHTML + `
       <div class="card">
         <div class="card-title">☑️ Lista de cotejo (10 indicadores institucionales)</div>
-        <div class="card-sub">Complete la capacidad y los indicadores. Al crear, se cargará automáticamente abajo para calificar a los alumnos.</div>
+        <div class="card-sub">Complete la capacidad y los indicadores, o <b>péguelos directamente desde Excel</b>. Al crear, se abrirá abajo la lista de alumnos para calificar.</div>
         <div class="grid2" style="margin-bottom:8px">
           <select id="cotEtapa" class="select"><option value="1">1.ª Etapa</option><option value="2">2.ª Etapa</option></select>
           <input id="cotFecha" type="date" class="input" value="${hoy}">
         </div>
         <input id="cotTitulo" class="input" placeholder="Título de la capacidad / actividad" style="margin-bottom:10px">
+
+        <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;margin-bottom:12px">
+          <label style="font-size:12px;font-weight:700;color:var(--navy);display:block;margin-bottom:4px">📋 Pegar indicadores desde Excel / Google Sheets (uno por línea)</label>
+          <textarea id="cotPegarExcel" class="textarea" rows="3" placeholder="Copie la columna de indicadores en Excel y péguela aquí (hasta 10 líneas)..." style="min-height:70px;margin-bottom:8px;background:#fff"></textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn btn-primary" onclick="docPegarIndicadoresExcel()">⬇️ Cargar indicadores en la lista</button>
+            <button type="button" class="btn btn-ghost" onclick="docLimpiarIndicadoresCotejo()">🧹 Limpiar casillas</button>
+          </div>
+        </div>
+
         ${Array.from({ length: 10 }, (_, i) => `<input class="input cot-ind" placeholder="Indicador ${i + 1}" style="margin-bottom:6px">`).join("")}
         <button id="btnCrearCotejo" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:8px" onclick="docGuardarCotejo()">💾 Crear lista de cotejo y calificar</button>
       </div>
@@ -1314,6 +1327,20 @@ async function docConfirmarVolcarOficial(origen) {
         cambiosAudit.push({ ci_alumno: ci, nombre_alumno: tr.dataset.nombre || ci, puntaje_anterior: prev, puntaje_nuevo: nuevo });
       }
     });
+  } else if (origen === "COTEJO") {
+    const idEv = String(document.getElementById("selCotejoActivo")?.value || "").trim();
+    const ev = (DOC_CTX.curso.evaluaciones || []).find(x => String(x.ID_Eval).trim() === idEv);
+    max_pt = Number(ev?.Total_Puntos || 10);
+    instrumentoFila3 = String(ev?.Titulo_Actividad || "Lista de cotejo").trim();
+    motivo = "Lista de cotejo: " + instrumentoFila3;
+
+    document.querySelectorAll("#boxGrillaCotejo tr[data-ci]").forEach(tr => {
+      const ci = String(tr.dataset.ci).replace(/\D/g, "");
+      const pt = document.querySelectorAll(`.cot-chk[data-ci="${tr.dataset.ci}"]:checked`).length;
+      notas_por_ci[ci] = pt;
+      const al = (DOC_CTX.curso.alumnos || []).find(a => String(a.CI_Alumno).replace(/\D/g, "") === ci);
+      cambiosAudit.push({ ci_alumno: ci, nombre_alumno: al?.Apellidos_Nombres || ci, puntaje_anterior: "—", puntaje_nuevo: pt });
+    });
   } else {
     const idEv = String(document.getElementById("selEval").value || "").trim();
     const ev = DOC_CTX.curso.evaluaciones.find(x => String(x.ID_Eval).trim() === idEv);
@@ -1388,8 +1415,35 @@ async function docTrasladarAPlanilla() {
 }
 
 /* ============================================================================
- * LISTA DE COTEJO (10 INDICADORES) — CREACIÓN Y GRILLA INTERACTIVA
+ * LISTA DE COTEJO (10 INDICADORES) — PEGAR DESDE EXCEL + GRILLA INTERACTIVA
  * ========================================================================== */
+
+function docPegarIndicadoresExcel() {
+  const txt = String(document.getElementById("cotPegarExcel")?.value || "");
+  const lineas = txt
+    .split(/\r?\n/)
+    .map(l => l.replace(/\t+/g, " ").trim())
+    .filter(Boolean);
+
+  if (!lineas.length) {
+    return toast("⚠️ Pegue al menos una línea de indicadores desde Excel.");
+  }
+
+  const inputs = Array.from(document.querySelectorAll(".cot-ind"));
+  inputs.forEach((inp, idx) => {
+    inp.value = lineas[idx] || "";
+  });
+
+  const cargados = Math.min(lineas.length, inputs.length);
+  toast(`✅ ${cargados} indicador(es) cargados desde Excel.`);
+}
+
+function docLimpiarIndicadoresCotejo() {
+  const area = document.getElementById("cotPegarExcel");
+  if (area) area.value = "";
+  document.querySelectorAll(".cot-ind").forEach(inp => { inp.value = ""; });
+  toast("🧹 Casillas limpiadas.");
+}
 
 async function docGuardarCotejo() {
   const titulo = document.getElementById("cotTitulo").value.trim();
@@ -1490,7 +1544,8 @@ function docRenderGrillaCotejo() {
       </table>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-      <button class="btn btn-success" onclick="docGuardarPuntajesCotejo()">💾 Guardar calificaciones de cotejo</button>
+      <button class="btn btn-primary" onclick="docGuardarPuntajesCotejo()">💾 Guardar en la App</button>
+      <button class="btn btn-success" onclick="docAbrirModalVolcarOficial('COTEJO')">📤 Guardar en Planilla Oficial MEC (ACT/PROY)</button>
     </div>
   `;
 }
