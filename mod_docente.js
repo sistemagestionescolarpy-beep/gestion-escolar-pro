@@ -4,6 +4,7 @@
  * - Selector de etapa del año lectivo (1.ª Etapa E1 / 2.ª Etapa E2)
  * - Bloqueo automático (disabled) de columnas que ya tienen puntajes guardados
  *   al guardar en Planilla Oficial MEC (ACT/PROY)
+ * - Lista de cotejo (10 indicadores) con creación y grilla interactiva de calificación
  * - Carga rápida de notas en la app (Enter / Flechas) con:
  *   - Botón "Cargar notas actuales" de cualquier columna ACT/PROY
  *   - Envío directo a la Planilla Oficial MEC (ACT/PROY)
@@ -271,19 +272,32 @@ function renderVistaDocente(sec) {
   }
 
   if (sec === "cotejo") {
+    const cotejos = (evaluaciones || []).filter(ev =>
+      String(ev.Tipo || ev.Tipo_Evaluacion || "").toUpperCase().includes("COTEJO")
+    );
     c.innerHTML = selectorCursoHTML + `
       <div class="card">
         <div class="card-title">☑️ Lista de cotejo (10 indicadores institucionales)</div>
-        <div class="card-sub">Cada indicador vale 1 punto y luego puedes enviarlo directo a la Planilla Oficial del grado</div>
+        <div class="card-sub">Complete la capacidad y los indicadores. Al crear, se cargará automáticamente abajo para calificar a los alumnos.</div>
         <div class="grid2" style="margin-bottom:8px">
           <select id="cotEtapa" class="select"><option value="1">1.ª Etapa</option><option value="2">2.ª Etapa</option></select>
           <input id="cotFecha" type="date" class="input" value="${hoy}">
         </div>
         <input id="cotTitulo" class="input" placeholder="Título de la capacidad / actividad" style="margin-bottom:10px">
         ${Array.from({ length: 10 }, (_, i) => `<input class="input cot-ind" placeholder="Indicador ${i + 1}" style="margin-bottom:6px">`).join("")}
-        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:8px" onclick="docGuardarCotejo()">💾 Crear lista de cotejo</button>
+        <button id="btnCrearCotejo" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:8px" onclick="docGuardarCotejo()">💾 Crear lista de cotejo y calificar</button>
+      </div>
+
+      <div class="card" id="cardCalificarCotejo" style="border-top:4px solid var(--green)">
+        <div class="card-title">✅ Calificar con Lista de Cotejo</div>
+        <div class="card-sub">Seleccione una lista de cotejo creada y marque los indicadores logrados por cada estudiante.</div>
+        <select id="selCotejoActivo" class="select" onchange="docRenderGrillaCotejo()" style="margin-bottom:12px">
+          ${cotejos.map(ev => `<option value="${ev.ID_Eval}">Etapa ${ev.Etapa} — ${docEsc_(ev.Titulo_Actividad)} (${ev.Total_Puntos} pts)</option>`).join("") || `<option value="">(Aún no hay listas de cotejo creadas en esta materia)</option>`}
+        </select>
+        <div id="boxGrillaCotejo"></div>
       </div>
     `;
+    docRenderGrillaCotejo();
   }
 
   if (sec === "notas") {
@@ -1373,18 +1387,137 @@ async function docTrasladarAPlanilla() {
   toast("📊 Puntajes guardados en Calificaciones App");
 }
 
+/* ============================================================================
+ * LISTA DE COTEJO (10 INDICADORES) — CREACIÓN Y GRILLA INTERACTIVA
+ * ========================================================================== */
+
 async function docGuardarCotejo() {
   const titulo = document.getElementById("cotTitulo").value.trim();
   const textos = Array.from(document.querySelectorAll(".cot-ind")).map(i => i.value.trim()).filter(Boolean);
-  if (!titulo || !textos.length) return toast("Complete título e indicadores.");
+  if (!titulo || !textos.length) return toast("⚠️ Complete el título y al menos un indicador.");
+
+  const btn = document.getElementById("btnCrearCotejo");
+  if (btn) btn.disabled = true;
+
   const indicadores = textos.map((txt, idx) => ({ id: idx + 1, txt, pts: 1 }));
-  await apiPostEscuela({
-    action: "crearEvaluacion", fecha: document.getElementById("cotFecha").value,
-    etapa: document.getElementById("cotEtapa").value, grado: DOC_CTX.asig.Grado_Curso,
-    seccion: DOC_CTX.asig.Seccion, turno: DOC_CTX.asig.Turno, materia: DOC_CTX.asig.Materia,
-    titulo, tipo: "LISTA_COTEJO_10", indicadores, total_puntos: indicadores.length
+  toast("⏳ Creando lista de cotejo en Drive...");
+  const res = await apiPostEscuela({
+    action: "crearEvaluacion",
+    fecha: document.getElementById("cotFecha").value,
+    etapa: document.getElementById("cotEtapa").value,
+    grado: DOC_CTX.asig.Grado_Curso,
+    seccion: DOC_CTX.asig.Seccion,
+    turno: DOC_CTX.asig.Turno,
+    materia: DOC_CTX.asig.Materia,
+    titulo,
+    tipo: "LISTA_COTEJO_10",
+    indicadores,
+    total_puntos: indicadores.length
   });
-  toast("✅ Lista de cotejo creada");
+
+  if (btn) btn.disabled = false;
+
+  if (res && res.status === "error") {
+    return toast("❌ " + (res.mensaje || "No se pudo crear la lista de cotejo."));
+  }
+
+  // Recargar datos del curso para que la nueva lista aparezca en el selector
+  const idxCurso = document.getElementById("selCursoDocActivo")?.value || 0;
+  await cargarCursoDocente(idxCurso);
+  renderVistaDocente("cotejo");
+
+  // Seleccionar automáticamente la recién creada (la última de la lista)
+  const sel = document.getElementById("selCotejoActivo");
+  if (sel && sel.options.length > 0) {
+    sel.selectedIndex = sel.options.length - 1;
+    docRenderGrillaCotejo();
+    document.getElementById("cardCalificarCotejo")?.scrollIntoView({ behavior: "smooth" });
+  }
+  toast("✅ Lista de cotejo creada. Ya puede marcar los indicadores.");
+}
+
+function docRenderGrillaCotejo() {
+  const box = document.getElementById("boxGrillaCotejo");
+  const idEv = String(document.getElementById("selCotejoActivo")?.value || "").trim();
+  if (!box) return;
+  if (!idEv) {
+    box.innerHTML = `<div style="padding:12px;color:var(--muted);font-size:13px">Cree una lista de cotejo arriba para empezar a calificar a los alumnos.</div>`;
+    return;
+  }
+
+  const ev = (DOC_CTX.curso.evaluaciones || []).find(x => String(x.ID_Eval).trim() === idEv);
+  if (!ev) return;
+
+  let indicadores = [];
+  try {
+    indicadores = JSON.parse(ev.Indicadores_JSON || ev.Indicadores || "[]");
+  } catch (e) {}
+  const totalPts = Number(ev.Total_Puntos || indicadores.length || 10);
+  if (!Array.isArray(indicadores) || indicadores.length === 0) {
+    indicadores = Array.from({ length: totalPts }, (_, i) => ({ id: i + 1, txt: `Indicador ${i + 1}`, pts: 1 }));
+  }
+
+  const alumnos = DOC_CTX.curso.alumnos || [];
+  const calif = DOC_CTX.curso.calificaciones || [];
+
+  box.innerHTML = `
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px">
+      ${indicadores.map((ind, i) => `<div><b>I${i + 1}:</b> ${docEsc_(ind.txt)}</div>`).join("")}
+    </div>
+    <div class="table-wrap">
+      <table>
+        <tr>
+          <th style="min-width:190px">Estudiante</th>
+          ${indicadores.map((_, i) => `<th style="text-align:center;width:44px">I${i + 1}</th>`).join("")}
+          <th style="text-align:center;width:85px">Total</th>
+        </tr>
+        ${alumnos.map(al => {
+          const ciAl = String(al.CI_Alumno).replace(/\D/g, "");
+          const n = calif.find(x => String(x.ID_Eval).trim() === idEv && String(x.CI_Alumno).replace(/\D/g, "") === ciAl);
+          const ptsGuardados = n ? Number(n.Puntos_Logrados || 0) : 0;
+          return `
+            <tr data-ci="${al.CI_Alumno}">
+              <td><b>${docEsc_(al.Apellidos_Nombres)}</b></td>
+              ${indicadores.map((_, i) => `
+                <td style="text-align:center">
+                  <input type="checkbox" class="cot-chk" data-ci="${al.CI_Alumno}" ${i < ptsGuardados ? "checked" : ""} onchange="docRecalcularFilaCotejo('${al.CI_Alumno}', ${totalPts})" style="width:18px;height:18px;cursor:pointer">
+                </td>
+              `).join("")}
+              <td style="text-align:center"><b id="cotTot_${al.CI_Alumno}">${ptsGuardados}</b> / ${totalPts}</td>
+            </tr>
+          `;
+        }).join("")}
+      </table>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn btn-success" onclick="docGuardarPuntajesCotejo()">💾 Guardar calificaciones de cotejo</button>
+    </div>
+  `;
+}
+
+function docRecalcularFilaCotejo(ci, totalPts) {
+  const chks = document.querySelectorAll(`.cot-chk[data-ci="${ci}"]:checked`);
+  const lbl = document.getElementById(`cotTot_${ci}`);
+  if (lbl) lbl.textContent = chks.length;
+}
+
+async function docGuardarPuntajesCotejo() {
+  const idEv = String(document.getElementById("selCotejoActivo")?.value || "").trim();
+  if (!idEv) return toast("Seleccione una lista de cotejo.");
+
+  const notas = [];
+  document.querySelectorAll("#boxGrillaCotejo tr[data-ci]").forEach(tr => {
+    const ci = tr.dataset.ci;
+    const pts = document.querySelectorAll(`.cot-chk[data-ci="${ci}"]:checked`).length;
+    notas.push({ id_eval: idEv, ci_alumno: ci, puntos_logrados: pts });
+  });
+
+  toast(`⏳ Guardando ${notas.length} calificación(es) de cotejo...`);
+  const res = await apiPostEscuela({ action: "guardarCalificaciones", notas });
+  if (res && res.status === "error") {
+    return toast("❌ " + (res.mensaje || "No se pudieron guardar las calificaciones."));
+  }
+  toast(`✅ Calificaciones de lista de cotejo guardadas (${notas.length} alumnos).`);
 }
 
 function docRenderNotas() {
