@@ -2,6 +2,8 @@
  * PORTAL DOCENTES (mod_docente.js) - ARCHIVO COMPLETO (CON 2 ETAPAS E1/E2)
  * Incluye:
  * - Selector de etapa del año lectivo (1.ª Etapa E1 / 2.ª Etapa E2)
+ * - Bloqueo automático (disabled) de columnas que ya tienen puntajes guardados
+ *   al guardar en Planilla Oficial MEC (ACT/PROY)
  * - Carga rápida de notas en la app (Enter / Flechas) con:
  *   - Botón "Cargar notas actuales" de cualquier columna ACT/PROY
  *   - Envío directo a la Planilla Oficial MEC (ACT/PROY)
@@ -1196,7 +1198,7 @@ async function docPublicarCuaderno() {
 }
 
 /* ============================================================================
- * VOLCADO DIRECTO A PLANILLA OFICIAL DEL MEC + FILA 3 + AUDITORÍA DIRECCIÓN
+ * VOLCADO DIRECTO A PLANILLA OFICIAL DEL MEC + BLOQUEO + AUDITORÍA DIRECCIÓN
  * ========================================================================== */
 
 async function docAbrirModalVolcarOficial(origen) {
@@ -1219,28 +1221,45 @@ async function docAbrirModalVolcarOficial(origen) {
     return toast("⚠️ " + (data.mensaje || "Planilla oficial no vinculada."));
   }
 
+  const slots = data.slots || [];
+  const esBloqueado = s => Boolean(s.bloqueada || Number(s.cargados || 0) > 0);
+  const libres = slots.filter(s => !esBloqueado(s));
   const colDef = DOC_CTX.colActualRapida ? String(DOC_CTX.colActualRapida.col) : "";
+  const preseleccion = libres.find(s => String(s.col) === colDef) || libres[0] || null;
 
   openModal(`
     <h3 style="color:var(--navy);margin-bottom:6px">📤 Guardar directamente en Planilla Oficial MEC</h3>
     <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">
-      Hoja detectada: <b>${data.hoja}</b> · Etapa: <b>${etapa}</b> · Los puntajes se escribirán en la fila de cada alumno según su cédula, el instrumento en la <b>fila 3</b> y se registrará la auditoría para Dirección.
+      Hoja detectada: <b>${data.hoja}</b> · Etapa: <b>${etapa}</b> · Las columnas que ya tienen puntajes guardados aparecen <b>🔒 deshabilitadas</b> para proteger los datos existentes.
     </p>
-    <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">Seleccione la casilla de destino (ACT o PROY):</label>
-    <select id="selSlotOficial" class="select" style="margin-bottom:14px">
-      ${data.slots.map(s => `<option value="${s.col}" data-label="${docEsc_(s.label)}" ${String(s.col) === colDef ? "selected" : ""}>${s.label} — Máx actual: ${s.maxPt} pts (${s.cargados} notas)</option>`).join("")}
+    <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">Seleccione la casilla de destino disponible (ACT o PROY):</label>
+    <select id="selSlotOficial" class="select" style="margin-bottom:10px" ${!preseleccion ? "disabled" : ""}>
+      ${slots.map(s => {
+        const bloq = esBloqueado(s);
+        const selAttr = preseleccion && String(s.col) === String(preseleccion.col) ? "selected" : "";
+        return `<option value="${s.col}" data-label="${docEsc_(s.label)}" ${bloq ? "disabled" : ""} ${selAttr}>${s.label} — Máx actual: ${s.maxPt} pts (${s.cargados} notas)</option>`;
+      }).join("")}
     </select>
+    ${!preseleccion ? `<div class="mini-alert" style="margin-bottom:12px">🔒 Todas las columnas detectadas ya tienen puntajes guardados en <b>${data.hoja}</b>.</div>` : ""}
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
-      <button class="btn btn-success" onclick="docConfirmarVolcarOficial('${origen}')">💾 Escribir puntajes ahora</button>
+      <button class="btn btn-success" onclick="docConfirmarVolcarOficial('${origen}')" ${!preseleccion ? "disabled" : ""}>💾 Escribir puntajes ahora</button>
     </div>
   `);
 }
 
 async function docConfirmarVolcarOficial(origen) {
   const selSlot = document.getElementById("selSlotOficial");
+  if (!selSlot || !selSlot.value || selSlot.disabled) {
+    return toast("🔒 No hay ninguna columna disponible seleccionada.");
+  }
+  const optSel = selSlot.options[selSlot.selectedIndex];
+  if (optSel && optSel.disabled) {
+    return toast("🔒 Esa columna está bloqueada porque ya tiene puntajes guardados.");
+  }
+
   const col_destino = selSlot.value;
-  const col_label = selSlot.options[selSlot.selectedIndex]?.dataset?.label || ("Columna " + col_destino);
+  const col_label = optSel?.dataset?.label || ("Columna " + col_destino);
   const asig = DOC_CTX.asig;
   const etapa = docGetEtapaActiva_();
   const notas_por_ci = {};
@@ -1307,7 +1326,6 @@ async function docConfirmarVolcarOficial(origen) {
   });
 
   if (res.status === "ok") {
-    // Registra la auditoría y transcribe el instrumento en la FILA 3 de la hoja de la materia
     apiPostEscuela({
       action: "registrarCambioNotas",
       ci_docente: APP.sesion.usuario?.ci || "",
