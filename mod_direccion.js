@@ -1,9 +1,12 @@
 /**
  * PORTAL DIRECCIÓN (ADMIN) - ARCHIVO COMPLETO
- * Incluye: Planillas Oficiales, Docentes, Alumnos, Accesos de Familias,
+ * Incluye: Planillas Oficiales, Docentes (con selectores por grado completo o
+ * por materia oficial sin texto libre), Alumnos, Accesos de Familias,
  * Auditoría de Notas (LOG_CAMBIOS_NOTAS), Aporte ACE, Control de Uniforme,
  * Movimientos, Comunicados, Reportes MEC y Autodiagnóstico.
  */
+
+window._dirMateriasOficialCache = null;
 
 function iniciarModuloDireccion(data) {
   const items = [
@@ -121,6 +124,30 @@ function renderVistaDireccion(sec) {
   }
 
   if (sec === "docentes") {
+    // Cursos únicos tomados desde las planillas vinculadas y materias existentes
+    const mapaCursos = {};
+    (admin.planillasGrados || []).forEach(v => {
+      const k = `${v.Grado_Curso}||${v.Seccion}||${v.Turno}`;
+      mapaCursos[k] = {
+        grado: v.Grado_Curso,
+        seccion: v.Seccion,
+        turno: v.Turno,
+        nivel: v.Nivel || "EEB"
+      };
+    });
+    (admin.todasMaterias || []).forEach(m => {
+      const k = `${m.Grado_Curso}||${m.Seccion}||${m.Turno}`;
+      if (!mapaCursos[k]) {
+        mapaCursos[k] = {
+          grado: m.Grado_Curso,
+          seccion: m.Seccion,
+          turno: m.Turno,
+          nivel: m.Nivel || "EEB"
+        };
+      }
+    });
+    const listaCursos = Object.entries(mapaCursos).map(([key, val]) => ({ key, ...val }));
+
     c.innerHTML = `
       <div class="card">
         <div class="card-title">➕ Registrar nuevo docente</div>
@@ -135,30 +162,63 @@ function renderVistaDireccion(sec) {
         <button class="btn btn-success" onclick="dirCrearDocente()">💾 Guardar docente</button>
       </div>
 
-      <div class="card">
-        <div class="card-title">👩‍🏫 Asignar materia / cátedra a docente</div>
-        <div class="grid2" style="margin-bottom:8px">
-          <select id="asigDocente" class="select">${admin.docentes.map(d => `<option value="${d.CI}">${d.Nombre_Completo} (CI: ${d.CI})</option>`).join("")}</select>
-          <select id="asigNivel" class="select">
-            <option value="INICIAL">Nivel Inicial</option>
-            <option value="EEB" selected>Escolar Básica</option>
-            <option value="MEDIA">Nivel Medio</option>
-          </select>
-          <input id="asigGrado" class="input" placeholder="Grado / Curso (Ej: 9.º Grado)">
-          <input id="asigSeccion" class="input" value="A" placeholder="Sección">
-          <input id="asigTurno" class="input" value="Mañana" placeholder="Turno">
-          <input id="asigMateria" class="input" placeholder="Materia / Área">
+      <div class="card" style="border-top:4px solid var(--blue)">
+        <div class="card-title">👩‍🏫 Asignar grado o materia a docente (Sin errores de tipeo)</div>
+        <div class="card-sub">
+          Seleccione un curso ya vinculado. Para <b>1.º a 6.º grado</b> puede asignar <b>todas las materias oficiales</b> de una sola vez; desde <b>7.º grado</b> puede asignar por materia específica.
         </div>
-        <button class="btn btn-primary" onclick="dirGuardarAsignacion()">➕ Asignar materia</button>
+
+        ${listaCursos.length === 0 ? `
+          <div class="mini-alert">
+            ⚠️ Todavía no hay cursos vinculados. Vaya primero a <b>Cursos y planillas</b> para conectar la planilla oficial del grado.
+          </div>
+        ` : `
+          <div class="grid2" style="margin-bottom:10px">
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Docente</label>
+              <select id="asigDocente" class="select">
+                ${admin.docentes.map(d => `<option value="${d.CI}">${d.Nombre_Completo} (CI: ${d.CI})</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Curso / Sección vinculada</label>
+              <select id="asigCursoKey" class="select">
+                ${listaCursos.map(cur => `<option value="${cur.key}" data-nivel="${cur.nivel}">${cur.grado} "${cur.seccion}" (${cur.turno})</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Modo de asignación</label>
+              <select id="asigModo" class="select" onchange="dirToggleModoAsignacion()">
+                <option value="grado">Por grado completo (todas las materias — 1.º a 6.º)</option>
+                <option value="materia">Por materia / cátedra específica (7.º en adelante)</option>
+              </select>
+            </div>
+            <div id="wrapAsigMateria" style="display:none">
+              <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Materia oficial detectada</label>
+              <select id="asigMateria" class="select">
+                <option value="">⏳ Cargando materias desde la planilla oficial...</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button id="btnGuardarAsig" class="btn btn-primary" onclick="dirGuardarAsignacion()">➕ Guardar asignación</button>
+            <button class="btn btn-ghost" onclick="dirCargarMateriasOficialSelect(true)">🔄 Recargar materias de la planilla</button>
+            <span id="asigEstadoMat" style="font-size:11.5px;color:var(--muted)"></span>
+          </div>
+        `}
       </div>
 
       <div class="card">
         <div class="card-title">📚 Asignaciones vigentes</div>
         ${admin.todasMaterias.map(m => `
           <div class="list-item"><div style="flex:1"><b>${m.Grado_Curso} "${m.Seccion}" (${m.Turno})</b> — ${m.Materia}</div><span class="pill pill-gray">CI Doc: ${m.CI_Docente}</span></div>
-        `).join("")}
+        `).join("") || "<small style='color:var(--muted)'>Sin asignaciones registradas.</small>"}
       </div>
     `;
+
+    if (listaCursos.length > 0) {
+      dirCargarMateriasOficialSelect(false);
+    }
   }
 
   if (sec === "alumnos") {
@@ -412,6 +472,49 @@ function renderVistaDireccion(sec) {
         <div id="dirDiagBox" style="margin-top:12px"></div>
       </div>
     `;
+  }
+}
+
+/* ============================================================================
+ * SELECTORES DE ASIGNACIÓN DOCENTE (POR GRADO COMPLETO O POR MATERIA OFICIAL)
+ * ========================================================================== */
+function dirToggleModoAsignacion() {
+  const modo = document.getElementById("asigModo")?.value || "grado";
+  const wrap = document.getElementById("wrapAsigMateria");
+  if (wrap) {
+    wrap.style.display = modo === "materia" ? "block" : "none";
+  }
+}
+
+async function dirCargarMateriasOficialSelect(forzar) {
+  const sel = document.getElementById("asigMateria");
+  const st = document.getElementById("asigEstadoMat");
+  if (!sel) return;
+
+  if (!forzar && Array.isArray(window._dirMateriasOficialCache) && window._dirMateriasOficialCache.length > 0) {
+    sel.innerHTML = window._dirMateriasOficialCache.map(m => `<option value="${m}">${m}</option>`).join("");
+    if (st) st.textContent = `${window._dirMateriasOficialCache.length} materias oficiales listas.`;
+    return;
+  }
+
+  sel.innerHTML = `<option value="">⏳ Leyendo materias desde la planilla oficial...</option>`;
+  if (st) st.textContent = "Consultando planilla oficial...";
+
+  try {
+    const q = `action=getMateriasOficial&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
+    const res = await fetch(`${APP.escuela.urlScript}?${q}`);
+    const data = await res.json();
+    if (data && data.status === "ok" && Array.isArray(data.materias) && data.materias.length > 0) {
+      window._dirMateriasOficialCache = data.materias;
+      sel.innerHTML = data.materias.map(m => `<option value="${m}">${m}</option>`).join("");
+      if (st) st.textContent = `✅ ${data.materias.length} materias detectadas desde la planilla oficial.`;
+    } else {
+      sel.innerHTML = `<option value="">⚠️ No se detectaron materias (verifique getMateriasOficial en Apps Script)</option>`;
+      if (st) st.textContent = data?.mensaje || "Sin materias detectadas.";
+    }
+  } catch (e) {
+    sel.innerHTML = `<option value="">❌ Error al consultar materias</option>`;
+    if (st) st.textContent = "No se pudo conectar con getMateriasOficial.";
   }
 }
 
@@ -899,16 +1002,56 @@ async function dirGuardarMovimiento() {
 }
 
 async function dirGuardarAsignacion() {
-  const materia = document.getElementById("asigMateria").value.trim();
-  const grado = document.getElementById("asigGrado").value.trim();
-  if (!materia || !grado) return toast("Complete Grado y Materia.");
-  await apiPostEscuela({
-    action: "adminGuardarAsignacion", nivel: document.getElementById("asigNivel").value,
-    grado, seccion: document.getElementById("asigSeccion").value.trim(),
-    turno: document.getElementById("asigTurno").value.trim(), materia,
-    ci_docente: document.getElementById("asigDocente").value
-  });
-  toast("✅ Materia asignada");
+  const selCurso = document.getElementById("asigCursoKey");
+  const ciDocente = document.getElementById("asigDocente")?.value || "";
+  const modo = document.getElementById("asigModo")?.value || "grado";
+  if (!selCurso || !selCurso.value || !ciDocente) {
+    return toast("Seleccione un docente y un curso vinculado.");
+  }
+
+  const [grado, seccion, turno] = selCurso.value.split("||");
+  const nivel = selCurso.options[selCurso.selectedIndex]?.dataset?.nivel || "EEB";
+  const btn = document.getElementById("btnGuardarAsig");
+
+  let materiasAAsignar = [];
+  if (modo === "grado") {
+    // Asegurar que tenemos la lista oficial de materias
+    if (!Array.isArray(window._dirMateriasOficialCache) || window._dirMateriasOficialCache.length === 0) {
+      await dirCargarMateriasOficialSelect(true);
+    }
+    materiasAAsignar = window._dirMateriasOficialCache || [];
+    if (materiasAAsignar.length === 0) {
+      return toast("⚠️ No se pudieron leer las materias oficiales. Verifique que actualizó Código.gs con getMateriasOficial.");
+    }
+  } else {
+    const mat = document.getElementById("asigMateria")?.value || "";
+    if (!mat) return toast("Seleccione una materia oficial de la lista.");
+    materiasAAsignar = [mat];
+  }
+
+  if (btn) btn.disabled = true;
+  toast(`⏳ Asignando ${materiasAAsignar.length} materia(s) a ${grado} "${seccion}"...`);
+
+  let okCount = 0;
+  for (const materia of materiasAAsignar) {
+    try {
+      await apiPostEscuela({
+        action: "adminGuardarAsignacion",
+        nivel,
+        grado,
+        seccion,
+        turno,
+        materia,
+        ci_docente: ciDocente
+      });
+      okCount++;
+    } catch (e) {
+      console.warn("Error asignando", materia, e);
+    }
+  }
+
+  if (btn) btn.disabled = false;
+  toast(`✅ ${okCount} de ${materiasAAsignar.length} materia(s) asignadas correctamente.`);
   recargarDatosApp();
 }
 
