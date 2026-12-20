@@ -1,10 +1,12 @@
 /**
  * NÚCLEO SAAS MULTIESCUELA - PORTAL EDUCATIVO 360
  * Acceso directo por enlace (?escuela=ESC_0001) o llave institucional privada.
+ * Incluye notificaciones con tono y refresco automático suave cada 60 s.
  */
 
 const API_MAESTRA_URL = "https://script.google.com/macros/s/AKfycbwiZgWfwVe1XDlxETayXG540qoCj7pyZSJjBnCjiiOd5BKi60cf_ttsrmgq7IvElfhI/exec";
 const LOGO_DEFAULT = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'><circle cx='40' cy='40' r='38' fill='%230F2A54'/><path d='M40 18L14 31l26 13 26-13-26-13zm-16 20v13c0 6.5 7.2 12 16 12s16-5.5 16-12V38l-16 8-16-8z' fill='%23ffffff'/></svg>";
+const AUTO_REFRESCO_MS = 60000; // 60 segundos
 
 window.APP = {
   escuela: null,
@@ -13,6 +15,8 @@ window.APP = {
   credenciales: null,
   vistaActual: "dashboard"
 };
+
+window._notifPollTimer = null;
 
 window.addEventListener("DOMContentLoaded", () => {
   if ("serviceWorker" in navigator) {
@@ -34,6 +38,28 @@ window.addEventListener("DOMContentLoaded", () => {
     mostrarPantallaLlaveEscuela();
   }
 });
+
+// Si el usuario vuelve a la pestaña tras estar en segundo plano, verifica avisos/mensajes nuevos
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && APP.rol && APP.credenciales) {
+    recargarDatosApp({ silencioso: true });
+  }
+});
+
+function notifIniciarAutoRefresco_() {
+  notifDetenerAutoRefresco_();
+  window._notifPollTimer = setInterval(() => {
+    if (document.hidden || !APP.rol || !APP.credenciales) return;
+    recargarDatosApp({ silencioso: true });
+  }, AUTO_REFRESCO_MS);
+}
+
+function notifDetenerAutoRefresco_() {
+  if (window._notifPollTimer) {
+    clearInterval(window._notifPollTimer);
+    window._notifPollTimer = null;
+  }
+}
 
 function mostrarPantalla(id) {
   ["screen-loading", "screen-selector", "screen-bloqueado", "screen-login", "screen-app"]
@@ -118,6 +144,7 @@ function aplicarBranding(esc) {
 }
 
 function cambiarEscuela() {
+  notifDetenerAutoRefresco_();
   localStorage.removeItem("saas_id_escuela");
   window.history.replaceState({}, document.title, window.location.pathname);
   APP.escuela = null;
@@ -194,6 +221,7 @@ async function loginRol(rol) {
     }
 
     iniciarAppConRol(rol, data);
+    notifIniciarAutoRefresco_();
   } catch (e) {
     toast("⚠️ Error de conexión con la base de datos de la escuela: " + e.message);
     mostrarPantalla("screen-login");
@@ -271,10 +299,13 @@ async function recargarDatosApp(opciones = {}) {
     if (data && data.status === "ok") {
       APP.sesion = data;
       if (typeof notifEvaluarSesion === "function") {
-        notifEvaluarSesion(data, { silencioso });
+        // En auto-refresco silencioso SÍ reproduce tono y muestra toast solo si llegan IDs nuevos
+        notifEvaluarSesion(data, { silencioso: false });
       }
-      iniciarAppConRol(APP.rol, data);
-      if (!silencioso) toast("✅ Datos actualizados");
+      if (!silencioso) {
+        iniciarAppConRol(APP.rol, data);
+        toast("✅ Datos actualizados");
+      }
     } else if (!silencioso) {
       await loginRol(APP.rol);
     }
@@ -284,6 +315,7 @@ async function recargarDatosApp(opciones = {}) {
 }
 
 function logout() {
+  notifDetenerAutoRefresco_();
   APP.sesion = null;
   APP.rol = null;
   APP.credenciales = null;
