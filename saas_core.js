@@ -1,13 +1,12 @@
 /**
  * NÚCLEO SAAS MULTIESCUELA - PORTAL EDUCATIVO 360
  * Acceso directo por enlace (?escuela=ESC_0001) o llave institucional privada.
- * Incluye notificaciones con tono, refresco automático suave cada 60 s
- * y re-renderizado automático ante mensajes/avisos nuevos.
+ * Notificaciones con tono + refresco automático suave cada 60 s (sin trabar UI).
  */
 
 const API_MAESTRA_URL = "https://script.google.com/macros/s/AKfycbwiZgWfwVe1XDlxETayXG540qoCj7pyZSJjBnCjiiOd5BKi60cf_ttsrmgq7IvElfhI/exec";
 const LOGO_DEFAULT = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'><circle cx='40' cy='40' r='38' fill='%230F2A54'/><path d='M40 18L14 31l26 13 26-13-26-13zm-16 20v13c0 6.5 7.2 12 16 12s16-5.5 16-12V38l-16 8-16-8z' fill='%23ffffff'/></svg>";
-const AUTO_REFRESCO_MS = 60000; // 60 segundos
+const AUTO_REFRESCO_MS = 60000;
 
 window.APP = {
   escuela: null,
@@ -18,29 +17,33 @@ window.APP = {
 };
 
 window._notifPollTimer = null;
+window._recargandoEnCurso = false;
 
 window.addEventListener("DOMContentLoaded", () => {
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.unregister()));
-  }
-  crearBotonMenuFlotante();
+  try {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.unregister())).catch(() => {});
+    }
+    crearBotonMenuFlotante();
 
-  const params = new URLSearchParams(window.location.search);
-  const idUrl = params.get("escuela");
-  const idGuardado = localStorage.getItem("saas_id_escuela");
+    const params = new URLSearchParams(window.location.search);
+    const idUrl = params.get("escuela");
+    const idGuardado = localStorage.getItem("saas_id_escuela");
 
-  if (idUrl) {
-    const limpio = idUrl.trim().toUpperCase();
-    localStorage.setItem("saas_id_escuela", limpio);
-    cargarConfigEscuela(limpio);
-  } else if (idGuardado) {
-    cargarConfigEscuela(idGuardado);
-  } else {
+    if (idUrl) {
+      const limpio = idUrl.trim().toUpperCase();
+      localStorage.setItem("saas_id_escuela", limpio);
+      cargarConfigEscuela(limpio);
+    } else if (idGuardado) {
+      cargarConfigEscuela(idGuardado);
+    } else {
+      mostrarPantallaLlaveEscuela();
+    }
+  } catch (e) {
     mostrarPantallaLlaveEscuela();
   }
 });
 
-// Si el usuario vuelve a la pestaña tras estar en segundo plano, verifica avisos/mensajes nuevos
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && APP.rol && APP.credenciales) {
     recargarDatosApp({ silencioso: true });
@@ -286,6 +289,9 @@ function iniciarAppConRol(rol, data) {
 
 async function recargarDatosApp(opciones = {}) {
   if (!APP.rol || !APP.escuela || !APP.escuela.urlScript) return;
+  if (window._recargandoEnCurso) return;
+  window._recargandoEnCurso = true;
+
   const silencioso = Boolean(opciones.silencioso);
   if (!silencioso) toast("🔄 Actualizando datos...");
 
@@ -298,32 +304,25 @@ async function recargarDatosApp(opciones = {}) {
     }
 
     if (data && data.status === "ok") {
-      const prevMensajes = (APP.sesion && Array.isArray(APP.sesion.mensajes)) ? APP.sesion.mensajes.length : 0;
-      const prevAvisos = (APP.sesion && Array.isArray(APP.sesion.comunicados)) ? APP.sesion.comunicados.length : 0;
-
       APP.sesion = data;
 
       if (typeof notifEvaluarSesion === "function") {
         notifEvaluarSesion(data, { silencioso: false });
       }
 
-      const nuevosMensajes = Array.isArray(data.mensajes) ? data.mensajes.length : 0;
-      const nuevosAvisos = Array.isArray(data.comunicados) ? data.comunicados.length : 0;
-      const huboNovedad = nuevosMensajes > prevMensajes || nuevosAvisos > prevAvisos;
-
-      if (!silencioso || huboNovedad) {
+      if (!silencioso) {
         const vistaPrevia = document.querySelector(".menu-btn.active")?.dataset?.nav;
         iniciarAppConRol(APP.rol, data);
         if (vistaPrevia && typeof seleccionarMenu === "function") {
           seleccionarMenu(vistaPrevia);
         }
-        if (!silencioso) toast("✅ Datos actualizados");
+        toast("✅ Datos actualizados");
       }
-    } else if (!silencioso) {
-      await loginRol(APP.rol);
     }
   } catch (e) {
     if (!silencioso) toast("⚠️ No se pudo actualizar en este momento.");
+  } finally {
+    window._recargandoEnCurso = false;
   }
 }
 
@@ -446,4 +445,3 @@ function descargarExcelCSV(nombreArchivo, filasArray) {
   link.download = nombreArchivo;
   link.click();
 }
-```[cite: 8]
