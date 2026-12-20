@@ -2,7 +2,7 @@
  * PORTAL DOCENTES (mod_docente.js) - ARCHIVO COMPLETO (CON 2 ETAPAS E1/E2)
  * Incluye:
  * - Selector de etapa del año lectivo (1.ª Etapa E1 / 2.ª Etapa E2)
- * - Panel principal con TODAS las tareas y exámenes del docente (todos los cursos)
+ * - Panel principal con TODAS las tareas y exámenes del docente (carga en paralelo)
  * - Bloqueo automático (disabled) de columnas que ya tienen puntajes guardados
  *   al guardar en Planilla Oficial MEC (ACT/PROY)
  * - Lista de cotejo (10 indicadores):
@@ -497,7 +497,7 @@ function renderVistaDocente(sec) {
 }
 
 /* ============================================================================
- * PANEL PRINCIPAL: TODAS LAS TAREAS DEL DOCENTE SIN CAMBIAR DE MATERIA
+ * PANEL PRINCIPAL: TODAS LAS TAREAS DEL DOCENTE (CARGA EN PARALELO)
  * ========================================================================== */
 async function docCargarTodasTareasPanel(forzar) {
   const box = document.getElementById("boxTodasTareasPanel");
@@ -509,27 +509,33 @@ async function docCargarTodasTareasPanel(forzar) {
   }
 
   if (forzar || !window.DOC_TODAS_TAREAS_CACHE) {
+    box.innerHTML = `<small style="color:var(--muted)">⏳ Cargando ${asigs.length} curso(s) en paralelo...</small>`;
+    const promesas = asigs.map((a, i) => {
+      const q = `action=getDatosCursoDocente&grado=${encodeURIComponent(a.Grado_Curso)}&seccion=${encodeURIComponent(a.Seccion)}&turno=${encodeURIComponent(a.Turno)}&materia=${encodeURIComponent(a.Materia)}&ci_docente=${encodeURIComponent(APP.sesion.usuario.ci)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
+      return fetch(`${APP.escuela.urlScript}?${q}`)
+        .then(r => r.json())
+        .then(d => ({ idxCurso: i, asig: a, d }))
+        .catch(() => null);
+    });
+
+    const resultados = await Promise.all(promesas);
     const lista = [];
-    for (let i = 0; i < asigs.length; i++) {
-      const a = asigs[i];
-      try {
-        const q = `action=getDatosCursoDocente&grado=${encodeURIComponent(a.Grado_Curso)}&seccion=${encodeURIComponent(a.Seccion)}&turno=${encodeURIComponent(a.Turno)}&materia=${encodeURIComponent(a.Materia)}&ci_docente=${encodeURIComponent(APP.sesion.usuario.ci)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
-        const r = await fetch(`${APP.escuela.urlScript}?${q}`);
-        const d = await r.json();
-        (d.tareas || []).forEach(t => {
-          const ents = (d.entregas || []).filter(e => String(e.ID_Tarea).trim() === String(t.ID_Tarea).trim());
-          const pend = ents.filter(e => String(e.Estado_Revision || "").toUpperCase() === "PENDIENTE_REVISION").length;
-          lista.push({
-            idxCurso: i,
-            asig: a,
-            tarea: t,
-            cantEntregas: ents.length,
-            totalAlumnos: (d.alumnos || []).length,
-            porRevisar: pend
-          });
+    resultados.forEach(res => {
+      if (!res || !res.d) return;
+      const { idxCurso, asig, d } = res;
+      (d.tareas || []).forEach(t => {
+        const ents = (d.entregas || []).filter(e => String(e.ID_Tarea).trim() === String(t.ID_Tarea).trim());
+        const pend = ents.filter(e => String(e.Estado_Revision || "").toUpperCase() === "PENDIENTE_REVISION").length;
+        lista.push({
+          idxCurso,
+          asig,
+          tarea: t,
+          cantEntregas: ents.length,
+          totalAlumnos: (d.alumnos || []).length,
+          porRevisar: pend
         });
-      } catch (e) {}
-    }
+      });
+    });
     window.DOC_TODAS_TAREAS_CACHE = lista;
   }
 
