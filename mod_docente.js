@@ -7,7 +7,7 @@
  * - Lista de cotejo (10 indicadores):
  *   - Pegar indicadores en bloque desde Excel / Google Sheets (uno por línea)
  *   - Creación + recarga automática + respaldo en memoria + grilla I1..I10
- *   - Guardado en la App y envío directo a Planilla Oficial MEC (ACT/PROY)
+ *   - Guardado en la App, envío directo a Planilla Oficial MEC e Impresión / PDF
  * - Carga rápida de notas en la app (Enter / Flechas) con:
  *   - Botón "Cargar notas actuales" de cualquier columna ACT/PROY
  *   - Envío directo a la Planilla Oficial MEC (ACT/PROY)
@@ -1416,7 +1416,7 @@ async function docTrasladarAPlanilla() {
 }
 
 /* ============================================================================
- * LISTA DE COTEJO (10 INDICADORES) — PEGAR DESDE EXCEL + GRILLA INTERACTIVA
+ * LISTA DE COTEJO (10 INDICADORES) — PEGAR DESDE EXCEL + GRILLA + PDF
  * ========================================================================== */
 
 function docPegarIndicadoresExcel() {
@@ -1567,6 +1567,7 @@ function docRenderGrillaCotejo() {
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
       <button class="btn btn-primary" onclick="docGuardarPuntajesCotejo()">💾 Guardar en la App</button>
       <button class="btn btn-success" onclick="docAbrirModalVolcarOficial('COTEJO')">📤 Guardar en Planilla Oficial MEC (ACT/PROY)</button>
+      <button class="btn btn-ghost" onclick="docImprimirCotejoPDF()">🖨️ Imprimir / PDF</button>
     </div>
   `;
 }
@@ -1594,6 +1595,107 @@ async function docGuardarPuntajesCotejo() {
     return toast("❌ " + (res.mensaje || "No se pudieron guardar las calificaciones."));
   }
   toast(`✅ Calificaciones de lista de cotejo guardadas (${notas.length} alumnos).`);
+}
+
+function docImprimirCotejoPDF() {
+  const idEv = String(document.getElementById("selCotejoActivo")?.value || "").trim();
+  if (!idEv) return toast("Seleccione una lista de cotejo.");
+
+  const ev = (DOC_CTX.curso.evaluaciones || []).find(x => String(x.ID_Eval).trim() === idEv);
+  if (!ev) return toast("No se encontró la lista de cotejo.");
+
+  let indicadores = [];
+  try {
+    indicadores = JSON.parse(ev.Indicadores_JSON || ev.Indicadores || "[]");
+  } catch (e) {}
+  const totalPts = Number(ev.Total_Puntos || indicadores.length || 10);
+  if (!Array.isArray(indicadores) || indicadores.length === 0) {
+    indicadores = Array.from({ length: totalPts }, (_, i) => ({ id: i + 1, txt: `Indicador ${i + 1}`, pts: 1 }));
+  }
+
+  const asig = DOC_CTX.asig || {};
+  const escuela = (window.APP && APP.escuela && APP.escuela.nombre) || "Institución Educativa";
+  const docente = (window.APP && APP.sesion && APP.sesion.usuario && APP.sesion.usuario.nombre) || "";
+  const alumnos = DOC_CTX.curso.alumnos || [];
+
+  const filasHTML = alumnos.map((al, idx) => {
+    const chks = Array.from(document.querySelectorAll(`.cot-chk[data-ci="${al.CI_Alumno}"]`));
+    const logrados = chks.filter(c => c.checked).length;
+    const celdasInd = indicadores.map((_, i) => {
+      const ok = chks[i] && chks[i].checked;
+      return `<td style="text-align:center;font-weight:700;color:${ok ? '#166534' : '#94A3B8'}">${ok ? '✓' : '—'}</td>`;
+    }).join("");
+    return `
+      <tr>
+        <td style="text-align:center">${idx + 1}</td>
+        <td>${docEsc_(al.Apellidos_Nombres)}</td>
+        ${celdasInd}
+        <td style="text-align:center;font-weight:700">${logrados} / ${totalPts}</td>
+      </tr>`;
+  }).join("");
+
+  const win = window.open("", "_blank");
+  if (!win) return toast("⚠️ Permita las ventanas emergentes para generar el PDF.");
+
+  win.document.write(`<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Lista de Cotejo - ${docEsc_(ev.Titulo_Actividad || "")}</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm; }
+  body { font-family: Arial, sans-serif; color: #0F172A; font-size: 11px; margin: 0; }
+  .head { border-bottom: 2px solid #0F2A54; padding-bottom: 8px; margin-bottom: 10px; }
+  .head h2 { margin: 0 0 3px; font-size: 15px; color: #0F2A54; }
+  .meta { display: flex; flex-wrap: wrap; gap: 16px; font-size: 11px; color: #334155; }
+  .inds { margin: 8px 0 10px; padding: 8px 10px; background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 6px; columns: 2; column-gap: 18px; }
+  .inds div { margin-bottom: 3px; break-inside: avoid; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th, td { border: 1px solid #94A3B8; padding: 5px 6px; }
+  th { background: #0F2A54; color: #FFFFFF; font-size: 10.5px; }
+  tr:nth-child(even) td { background: #F8FAFC; }
+  .firma { margin-top: 26px; display: flex; justify-content: space-between; font-size: 11px; }
+  .firma div { width: 220px; text-align: center; border-top: 1px solid #334155; padding-top: 4px; }
+  @media print { .no-print { display: none; } }
+</style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom:10px;text-align:right">
+    <button onclick="window.print()" style="padding:7px 14px;background:#0F2A54;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold">🖨️ Imprimir / Guardar como PDF</button>
+  </div>
+  <div class="head">
+    <h2>${docEsc_(escuela)} — LISTA DE COTEJO</h2>
+    <div class="meta">
+      <span><b>Materia:</b> ${docEsc_(asig.Materia || "")}</span>
+      <span><b>Curso:</b> ${docEsc_(asig.Grado_Curso || "")} "${docEsc_(asig.Seccion || "")}" (${docEsc_(asig.Turno || "")})</span>
+      <span><b>Etapa:</b> ${docEsc_(ev.Etapa || "")}</span>
+      <span><b>Fecha:</b> ${docEsc_(ev.Fecha || "")}</span>
+      <span><b>Docente:</b> ${docEsc_(docente)}</span>
+    </div>
+    <div style="margin-top:4px;font-size:11.5px"><b>Capacidad / Actividad:</b> ${docEsc_(ev.Titulo_Actividad || "")}</div>
+  </div>
+  <div class="inds">
+    ${indicadores.map((ind, i) => `<div><b>I${i + 1}:</b> ${docEsc_(ind.txt)}</div>`).join("")}
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:28px">#</th>
+        <th>Estudiante</th>
+        ${indicadores.map((_, i) => `<th style="width:32px;text-align:center">I${i + 1}</th>`).join("")}
+        <th style="width:62px;text-align:center">Total</th>
+      </tr>
+    </thead>
+    <tbody>${filasHTML}</tbody>
+  </table>
+  <div class="firma">
+    <div>Firma del/la Docente</div>
+    <div>V.° B.° Dirección</div>
+  </div>
+</body>
+</html>`);
+  win.document.close();
+  setTimeout(() => { win.focus(); win.print(); }, 300);
 }
 
 function docRenderNotas() {
