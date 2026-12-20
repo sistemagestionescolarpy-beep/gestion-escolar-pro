@@ -15,6 +15,7 @@
  *   - Transcripción automática del instrumento en la FILA 3 de cada ACT/PROY
  *   - Auditoría automática de cambios (anterior -> nuevo) en LOG_CAMBIOS_NOTAS
  * - Constructor visual de exámenes/tareas (6 tipos de ítems, sin opción A premarcada)
+ * - Editar, eliminar e imprimir en PDF tareas (cuaderno e interactivas)
  * - Seguimiento detallado por alumno (ver examen resuelto ítem por ítem)
  * - Revisión y ajuste manual de puntaje en Respuestas Breves, Cuaderno y Selección Única
  * - Control diario de Uniforme compartido con Dirección (sin duplicar por día)
@@ -225,7 +226,7 @@ function renderVistaDocente(sec) {
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
           <div>
             <div class="card-title">✨ Tareas y Evaluaciones</div>
-            <div class="card-sub" style="margin:0">Cree exámenes interactivos o tareas de cuaderno, revise respuestas breves y envíe notas a la Planilla MEC</div>
+            <div class="card-sub" style="margin:0">Cree exámenes interactivos o tareas de cuaderno, imprima en PDF, edite, elimine, revise respuestas breves y envíe notas a la Planilla MEC</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn btn-ghost" onclick="docAbrirModalCuaderno()">📸 + Tarea de Cuaderno</button>
@@ -255,7 +256,12 @@ function renderVistaDocente(sec) {
                     ${pendRev > 0 ? `<span class="pill pill-amber">✍️ ${pendRev} por calificar respuesta breve</span>` : ""}
                   </div>
                 </div>
-                <button class="btn btn-primary" onclick="document.getElementById('selTarSeg').value='${idTar}';docRenderEntregas();document.getElementById('cardSeguimiento').scrollIntoView({behavior:'smooth'})">👁️ Revisar</button>
+                <div style="display:flex;flex-direction:column;gap:6px;min-width:120px">
+                  <button class="btn btn-primary" style="padding:6px 10px;font-size:12px;justify-content:center" onclick="document.getElementById('selTarSeg').value='${idTar}';docRenderEntregas();document.getElementById('cardSeguimiento').scrollIntoView({behavior:'smooth'})">👁️ Revisar</button>
+                  <button class="btn btn-ghost" style="padding:6px 10px;font-size:12px;justify-content:center" onclick="docImprimirTareaPDF('${idTar}')">🖨️ Imprimir / PDF</button>
+                  <button class="btn btn-ghost" style="padding:6px 10px;font-size:12px;justify-content:center" onclick="docAbrirEditarTarea('${idTar}')">✏️ Editar</button>
+                  <button class="btn btn-ghost" style="padding:6px 10px;font-size:12px;color:#B91C1C;justify-content:center" onclick="docEliminarTarea('${idTar}')">🗑️ Eliminar</button>
+                </div>
               </div>
             `;
           }).join("") || "<p style='color:var(--muted);font-size:13px'>No hay tareas publicadas en esta materia todavía.</p>"}
@@ -977,7 +983,6 @@ function docRecalcularTotalRevision() {
     const pts = Number(p.puntos || p.pts || 1);
     const resp = ctx.respObj[p.id];
 
-    // Si el docente ajustó manualmente este ítem, respetar ese puntaje
     if (ctx.manual && ctx.manual[p.id] !== undefined) {
       total += Number(ctx.manual[p.id] || 0);
       continue;
@@ -1069,6 +1074,7 @@ async function docGuardarRevisionCuaderno(idTar, ciAl) {
 function docAbrirBuilderInteractiva() {
   const hoy = new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0];
   DOC_CTX.builder = {
+    id_tarea_edit: "",
     titulo: "",
     turno: DOC_CTX.asig.Turno || "Mañana",
     vence: hoy,
@@ -1113,9 +1119,10 @@ function docMoveItemBuilder(idx, dir) {
 function docRenderBuilderModal() {
   const b = DOC_CTX.builder;
   const totalPts = b.items.reduce((s, it) => s + (Number(it.puntos) || 1), 0);
+  const esEdicion = Boolean(b.id_tarea_edit);
 
   openModal(`
-    <h3 style="color:var(--navy);margin:0 0 2px">✨ Crear Evaluación / Tarea Interactiva</h3>
+    <h3 style="color:var(--navy);margin:0 0 2px">${esEdicion ? "✏️ Editar Evaluación / Tarea Interactiva" : "✨ Crear Evaluación / Tarea Interactiva"}</h3>
     <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
       ${DOC_CTX.asig.Grado_Curso} "${DOC_CTX.asig.Seccion}" — <b>${DOC_CTX.asig.Materia}</b>
     </div>
@@ -1156,7 +1163,7 @@ function docRenderBuilderModal() {
     </div>
 
     <div style="display:flex;gap:8px;margin-top:12px">
-      <button class="btn btn-primary" style="flex:1;justify-content:center;padding:12px" onclick="docPublicarBuilderInteractiva()">📤 Publicar evaluación (${b.items.length} ítems)</button>
+      <button class="btn btn-primary" style="flex:1;justify-content:center;padding:12px" onclick="docPublicarBuilderInteractiva()">${esEdicion ? "💾 Guardar cambios" : `📤 Publicar evaluación (${b.items.length} ítems)`}</button>
       <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
     </div>
   `);
@@ -1279,11 +1286,14 @@ async function docPublicarBuilderInteractiva() {
 
   const totalPts = preguntas.reduce((s, p) => s + p.puntos, 0);
   const asig = DOC_CTX.asig;
+  const editId = b.id_tarea_edit || "";
 
   closeModal();
-  toast("⏳ Publicando evaluación interactiva...");
-  await apiPostEscuela({
-    action: "crearTarea",
+  toast(editId ? "⏳ Guardando cambios en la tarea..." : "⏳ Publicando evaluación interactiva...");
+
+  const res = await apiPostEscuela({
+    action: editId ? "editarTarea" : "crearTarea",
+    id_tarea: editId,
     fecha_vencimiento: b.vence,
     grado: asig.Grado_Curso,
     seccion: asig.Seccion,
@@ -1295,9 +1305,15 @@ async function docPublicarBuilderInteractiva() {
     total_puntos: totalPts,
     ci_docente: APP.sesion.usuario.ci
   });
+
+  if (res && res.status === "error") {
+    return toast("❌ " + (res.mensaje || "No se pudo guardar la tarea."));
+  }
+
   window.DOC_TODAS_TAREAS_CACHE = null;
-  toast(`✅ Evaluación publicada (${preguntas.length} ítems · ${totalPts} pts)`);
-  recargarDatosApp();
+  toast(editId ? `✅ Tarea actualizada (${preguntas.length} ítems · ${totalPts} pts)` : `✅ Evaluación publicada (${preguntas.length} ítems · ${totalPts} pts)`);
+  await cargarCursoDocente(document.getElementById("selCursoDocActivo")?.value || 0);
+  renderVistaDocente("tareas");
 }
 
 function docAbrirModalCuaderno() {
@@ -1336,6 +1352,211 @@ async function docPublicarCuaderno() {
   window.DOC_TODAS_TAREAS_CACHE = null;
   toast("✅ Tarea de cuaderno publicada");
   recargarDatosApp();
+}
+
+/* ============================================================================
+ * EDITAR, ELIMINAR E IMPRIMIR EN PDF TAREAS (CUADERNO E INTERACTIVAS)
+ * ========================================================================== */
+
+function docAbrirEditarTarea(idTar) {
+  const tar = (DOC_CTX.curso.tareas || []).find(t => String(t.ID_Tarea).trim() === String(idTar).trim());
+  if (!tar) return toast("No se encontró la tarea.");
+
+  let cfg = {};
+  try { cfg = JSON.parse(tar.Consigna_Preguntas_JSON || "{}"); } catch (e) {}
+
+  if (tar.Tipo_Tarea === "INTERACTIVA") {
+    DOC_CTX.builder = {
+      id_tarea_edit: String(tar.ID_Tarea).trim(),
+      titulo: String(tar.Titulo || ""),
+      turno: String(tar.Turno_Destino || DOC_CTX.asig.Turno || "Mañana"),
+      vence: String(tar.Fecha_Vencimiento || "").slice(0, 10),
+      materialTexto: String(cfg.materialTexto || ""),
+      items: Array.isArray(cfg.preguntas) ? JSON.parse(JSON.stringify(cfg.preguntas)) : []
+    };
+    docRenderBuilderModal();
+  } else {
+    const vence = String(tar.Fecha_Vencimiento || "").slice(0, 10);
+    openModal(`
+      <h3 style="color:var(--navy);margin:0 0 4px">✏️ Editar Tarea de Cuaderno</h3>
+      <input id="cuadEditTit" class="input" value="${docEsc_(tar.Titulo || "")}" placeholder="Título de la tarea" style="margin:8px 0">
+      <textarea id="cuadEditDesc" class="textarea" rows="3" placeholder="Consigna detallada..." style="margin-bottom:8px">${docEsc_(cfg.consigna || "")}</textarea>
+      <div class="grid2" style="margin-bottom:12px">
+        <div><label style="font-size:12px;font-weight:700">Puntaje máximo</label><input id="cuadEditPts" type="number" class="input" value="${Number(tar.Total_Puntos || 5)}"></div>
+        <div><label style="font-size:12px;font-weight:700">Fecha límite</label><input id="cuadEditVenc" type="date" class="input" value="${vence}"></div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-primary" style="flex:1;justify-content:center" onclick="docGuardarEdicionCuaderno('${docEsc_(idTar)}')">💾 Guardar cambios</button>
+        <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+      </div>
+    `);
+  }
+}
+
+async function docGuardarEdicionCuaderno(idTar) {
+  const titulo = document.getElementById("cuadEditTit").value.trim();
+  const consigna = document.getElementById("cuadEditDesc").value.trim();
+  const totalPts = Number(document.getElementById("cuadEditPts").value) || 5;
+  const vence = document.getElementById("cuadEditVenc").value;
+  if (!titulo) return toast("Escriba un título.");
+  const asig = DOC_CTX.asig;
+
+  closeModal();
+  toast("⏳ Guardando cambios...");
+  const res = await apiPostEscuela({
+    action: "editarTarea",
+    id_tarea: idTar,
+    fecha_vencimiento: vence,
+    grado: asig.Grado_Curso,
+    seccion: asig.Seccion,
+    turno_destino: asig.Turno,
+    materia: asig.Materia,
+    titulo,
+    tipo_tarea: "CUADERNO",
+    consigna_preguntas: { consigna },
+    total_puntos: totalPts,
+    ci_docente: APP.sesion.usuario.ci
+  });
+
+  if (res && res.status === "error") {
+    return toast("❌ " + (res.mensaje || "No se pudo actualizar la tarea."));
+  }
+
+  window.DOC_TODAS_TAREAS_CACHE = null;
+  toast("✅ Tarea de cuaderno actualizada");
+  await cargarCursoDocente(document.getElementById("selCursoDocActivo")?.value || 0);
+  renderVistaDocente("tareas");
+}
+
+async function docEliminarTarea(idTar) {
+  const tar = (DOC_CTX.curso.tareas || []).find(t => String(t.ID_Tarea).trim() === String(idTar).trim());
+  const nom = tar ? tar.Titulo : idTar;
+  if (!confirm(`¿Seguro que desea eliminar la tarea "${nom}"?\n\nEsta acción no se puede deshacer.`)) return;
+
+  toast("⏳ Eliminando tarea...");
+  const res = await apiPostEscuela({
+    action: "eliminarTarea",
+    id_tarea: idTar,
+    ci_docente: APP.sesion.usuario.ci
+  });
+
+  if (res && res.status === "error") {
+    return toast("❌ " + (res.mensaje || "El servidor no pudo eliminar la tarea."));
+  }
+
+  DOC_CTX.curso.tareas = (DOC_CTX.curso.tareas || []).filter(t => String(t.ID_Tarea).trim() !== String(idTar).trim());
+  DOC_CTX.curso.entregas = (DOC_CTX.curso.entregas || []).filter(e => String(e.ID_Tarea).trim() !== String(idTar).trim());
+  window.DOC_TODAS_TAREAS_CACHE = null;
+
+  toast("🗑️ Tarea eliminada");
+  renderVistaDocente("tareas");
+}
+
+function docImprimirTareaPDF(idTar) {
+  const tar = (DOC_CTX.curso.tareas || []).find(t => String(t.ID_Tarea).trim() === String(idTar).trim());
+  if (!tar) return toast("No se encontró la tarea.");
+
+  let cfg = {};
+  try { cfg = JSON.parse(tar.Consigna_Preguntas_JSON || "{}"); } catch (e) {}
+
+  const asig = DOC_CTX.asig || {};
+  const escuela = (window.APP && APP.escuela && APP.escuela.nombre) || "Institución Educativa";
+  const docente = (window.APP && APP.sesion && APP.sesion.usuario && APP.sesion.usuario.nombre) || "";
+
+  let cuerpoHTML = "";
+  if (tar.Tipo_Tarea === "INTERACTIVA") {
+    if (cfg.materialTexto) {
+      cuerpoHTML += `<div class="material"><b>Material de lectura / Indicaciones:</b><br>${docEsc_(cfg.materialTexto).replace(/\n/g, "<br>")}</div>`;
+    }
+    const pregs = Array.isArray(cfg.preguntas) ? cfg.preguntas : [];
+    cuerpoHTML += pregs.map((p, idx) => {
+      const tipo = String(p.tipo || "unica").toLowerCase();
+      const pts = Number(p.puntos || p.pts || 1);
+      let opcionesHTML = "";
+
+      if (tipo === "unica" || tipo === "multiple") {
+        opcionesHTML = (p.opciones || []).map((op, oi) =>
+          `<div class="opt">( &nbsp; ) <b>${String.fromCharCode(65 + oi)}.</b> ${docEsc_(op)}</div>`
+        ).join("");
+      } else if (tipo === "doble" || tipo === "vf") {
+        const ops = (Array.isArray(p.opciones) && p.opciones.length === 2) ? p.opciones : ["Verdadero", "Falso"];
+        opcionesHTML = `<div class="vf">( &nbsp; ) ${docEsc_(ops[0])} &nbsp;&nbsp;&nbsp;&nbsp; ( &nbsp; ) ${docEsc_(ops[1])}</div>`;
+      } else if (tipo === "pareamiento" || tipo === "correspondencia") {
+        const pares = p.pares || [];
+        opcionesHTML = `<table class="par"><tr><th>Columna A</th><th>Columna B</th></tr>` +
+          pares.map((par, pi) => `<tr><td><b>${pi + 1}.</b> ${docEsc_(par.izq)}</td><td>( &nbsp;&nbsp; ) ${docEsc_(par.der)}</td></tr>`).join("") +
+          `</table>`;
+      } else if (tipo === "ordenamiento" || tipo === "jerarquizacion") {
+        const items = p.items || [];
+        opcionesHTML = items.map(el => `<div class="opt">( &nbsp;&nbsp; ) ${docEsc_(el)}</div>`).join("");
+      } else {
+        opcionesHTML = `<div class="linea"></div><div class="linea"></div><div class="linea"></div>`;
+      }
+
+      return `
+        <div class="item">
+          <div class="item-q"><span><b>${idx + 1}.</b> ${docEsc_(p.q || "")}</span><span class="pts">(${pts} pto${pts === 1 ? "" : "s"})</span></div>
+          ${opcionesHTML}
+        </div>`;
+    }).join("");
+  } else {
+    cuerpoHTML = `
+      <div class="material"><b>Consigna:</b><br>${docEsc_(cfg.consigna || "").replace(/\n/g, "<br>")}</div>
+      <div style="margin-top:16px"><b>Desarrollo:</b>${Array.from({ length: 12 }, () => `<div class="linea"></div>`).join("")}</div>`;
+  }
+
+  const win = window.open("", "_blank");
+  if (!win) return toast("⚠️ Permita las ventanas emergentes para generar el PDF.");
+
+  win.document.write(`<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>${docEsc_(tar.Titulo || "Tarea")}</title>
+<style>
+  @page { size: A4 portrait; margin: 14mm; }
+  body { font-family: Arial, sans-serif; color: #0F172A; font-size: 11.5px; margin: 0; line-height: 1.45; }
+  .head { border: 1.5px solid #0F2A54; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; }
+  .head h2 { margin: 0 0 4px; font-size: 15px; color: #0F2A54; text-align: center; }
+  .head h3 { margin: 0 0 8px; font-size: 12.5px; text-align: center; font-weight: bold; }
+  .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; font-size: 11px; }
+  .alumno { margin-top: 8px; padding-top: 6px; border-top: 1px solid #CBD5E1; display: grid; grid-template-columns: 2fr 1fr; gap: 12px; font-size: 11px; }
+  .material { background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 6px; padding: 8px 10px; margin-bottom: 12px; }
+  .item { margin-bottom: 12px; page-break-inside: avoid; }
+  .item-q { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+  .pts { color: #475569; font-size: 10.5px; white-space: nowrap; }
+  .opt { margin: 3px 0 3px 16px; }
+  .vf { margin: 4px 0 4px 16px; font-weight: bold; }
+  .linea { border-bottom: 1px solid #94A3B8; height: 22px; margin: 2px 0; }
+  table.par { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 11px; }
+  table.par th, table.par td { border: 1px solid #94A3B8; padding: 5px 8px; }
+  table.par th { background: #F1F5F9; text-align: left; }
+  @media print { .no-print { display: none; } }
+</style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom:10px;text-align:right">
+    <button onclick="window.print()" style="padding:7px 14px;background:#0F2A54;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold">🖨️ Imprimir / Guardar como PDF</button>
+  </div>
+  <div class="head">
+    <h2>${docEsc_(escuela)}</h2>
+    <h3>${docEsc_(tar.Titulo || "")}</h3>
+    <div class="meta">
+      <span><b>Materia:</b> ${docEsc_(asig.Materia || "")}</span>
+      <span><b>Curso:</b> ${docEsc_(asig.Grado_Curso || "")} "${docEsc_(asig.Seccion || "")}" (${docEsc_(asig.Turno || "")})</span>
+      <span><b>Docente:</b> ${docEsc_(docente)}</span>
+      <span><b>Total de puntos:</b> ${Number(tar.Total_Puntos || 0)} pts</span>
+    </div>
+    <div class="alumno">
+      <span><b>Estudiante:</b> _____________________________________________</span>
+      <span><b>Puntaje:</b> _____ / ${Number(tar.Total_Puntos || 0)}</span>
+    </div>
+  </div>
+  ${cuerpoHTML}
+</body>
+</html>`);
+  win.document.close();
+  setTimeout(() => { win.focus(); win.print(); }, 300);
 }
 
 /* ============================================================================
@@ -1592,11 +1813,9 @@ async function docGuardarCotejo() {
     return toast("❌ " + (res.mensaje || "No se pudo crear la lista de cotejo."));
   }
 
-  // Recargar datos del curso desde el backend
   const idxCurso = document.getElementById("selCursoDocActivo")?.value || 0;
   await cargarCursoDocente(idxCurso);
 
-  // Asegurar que la lista recién creada exista en memoria
   if (!Array.isArray(DOC_CTX.curso.evaluaciones)) DOC_CTX.curso.evaluaciones = [];
   const yaExiste = DOC_CTX.curso.evaluaciones.some(ev =>
     String(ev.Titulo_Actividad || "").trim().toLowerCase() === titulo.toLowerCase()
