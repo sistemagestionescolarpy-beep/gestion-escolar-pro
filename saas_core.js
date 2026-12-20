@@ -10,6 +10,7 @@ window.APP = {
   escuela: null,
   rol: null,
   sesion: null,
+  credenciales: null,
   vistaActual: "dashboard"
 };
 
@@ -78,7 +79,6 @@ async function cargarConfigEscuela(idEscuela) {
     if (data.status === "activo") {
       APP.escuela = data.escuela;
       localStorage.setItem("saas_id_escuela", data.escuela.id);
-      // Fija ?escuela=ID en la URL para que al compartir o instalar la PWA quede vinculada directo
       const nuevaUrl = `${window.location.pathname}?escuela=${encodeURIComponent(data.escuela.id)}`;
       window.history.replaceState({}, document.title, nuevaUrl);
       aplicarBranding(APP.escuela);
@@ -122,6 +122,7 @@ function cambiarEscuela() {
   window.history.replaceState({}, document.title, window.location.pathname);
   APP.escuela = null;
   APP.sesion = null;
+  APP.credenciales = null;
   const inp = document.getElementById("inputCodigoEscuela");
   if (inp) inp.value = "";
   mostrarPantallaLlaveEscuela();
@@ -138,32 +139,35 @@ function pickRole(r) {
   });
 }
 
+function construirUrlLogin_(rol, ci, pin) {
+  const token = encodeURIComponent(APP.escuela.token || "");
+  if (rol === "DOCENTE" || rol === "ADMIN") {
+    return `${APP.escuela.urlScript}?action=loginDocente&ci=${encodeURIComponent(ci)}&pin=${encodeURIComponent(pin)}&token=${token}`;
+  }
+  return `${APP.escuela.urlScript}?action=loginFamilia&rol=${rol}&ci=${encodeURIComponent(ci)}&pin=${encodeURIComponent(pin)}&token=${token}`;
+}
+
 async function loginRol(rol) {
   if (!APP.escuela || !APP.escuela.urlScript) {
     return toast("⚠️ Esta institución aún no tiene vinculada su base de datos.");
   }
 
-  let url = "";
-  let ciIngresado = "";
-  const token = encodeURIComponent(APP.escuela.token || "");
+  let ci = "";
+  let pin = "";
 
   if (rol === "DOCENTE" || rol === "ADMIN") {
-    const ci = document.getElementById(rol === "ADMIN" ? "dirCi" : "docCi").value.trim();
-    const pin = document.getElementById(rol === "ADMIN" ? "dirPin" : "docPin").value.trim();
+    ci = document.getElementById(rol === "ADMIN" ? "dirCi" : "docCi").value.trim();
+    pin = document.getElementById(rol === "ADMIN" ? "dirPin" : "docPin").value.trim();
     if (!ci || !pin) return toast("Ingrese usuario/CI y PIN.");
-    ciIngresado = ci;
-    url = `${APP.escuela.urlScript}?action=loginDocente&ci=${encodeURIComponent(ci)}&pin=${encodeURIComponent(pin)}&token=${token}`;
   } else {
-    const ci = document.getElementById(rol === "ESTUDIANTE" ? "estCodigo" : "padreCiHijo").value.trim();
-    const pin = document.getElementById(rol === "ESTUDIANTE" ? "estPin" : "padrePinHijo").value.trim();
+    ci = document.getElementById(rol === "ESTUDIANTE" ? "estCodigo" : "padreCiHijo").value.trim();
+    pin = document.getElementById(rol === "ESTUDIANTE" ? "estPin" : "padrePinHijo").value.trim();
     if (!ci || !pin) return toast("Ingrese Cédula y PIN de 4 dígitos.");
-    ciIngresado = ci;
-    url = `${APP.escuela.urlScript}?action=loginFamilia&rol=${rol}&ci=${encodeURIComponent(ci)}&pin=${encodeURIComponent(pin)}&token=${token}`;
   }
 
   mostrarPantalla("screen-loading");
   try {
-    const res = await fetch(url);
+    const res = await fetch(construirUrlLogin_(rol, ci, pin));
     const data = await res.json();
     if (data.status !== "ok") {
       toast("❌ " + (data.mensaje || "Credenciales incorrectas."));
@@ -179,10 +183,14 @@ async function loginRol(rol) {
 
     APP.rol = rol;
     APP.sesion = data;
+    APP.credenciales = { rol, ci, pin };
 
-    // Registrar ingreso de padres/encargados (y estudiantes) en LOG_ACCESOS_PADRES sin bloquear la entrada
+    if (typeof notifEvaluarSesion === "function") {
+      notifEvaluarSesion(data, { silencioso: true });
+    }
+
     if (rol === "ENCARGADO" || rol === "ESTUDIANTE") {
-      registrarAccesoEnMaster(rol, data, ciIngresado);
+      registrarAccesoEnMaster(rol, data, ci);
     }
 
     iniciarAppConRol(rol, data);
@@ -215,7 +223,6 @@ function registrarAccesoEnMaster(rol, data, ciFallback) {
       origin: origen
     });
 
-    // Se envía en segundo plano para no demorar la apertura de la app
     fetch(`${API_MAESTRA_URL}?${qs.toString()}`).catch(() => {});
   } catch (e) {
     console.warn("No se pudo registrar acceso:", e);
@@ -237,26 +244,53 @@ function iniciarAppConRol(rol, data) {
   const iconos = { ADMIN: "🏫 ", DOCENTE: "👩‍🏫 ", ESTUDIANTE: "🎒 ", ENCARGADO: "👨‍👩‍👧 " };
   document.getElementById("userChip").innerText = (iconos[rol] || "") + nombreCorto;
 
+  const ciUsuario = (data.usuario && data.usuario.ci) || (data.alumno && data.alumno.CI_Alumno) || "";
+  if (typeof notifActualizarBotonesUI_ === "function") {
+    notifActualizarBotonesUI_(ciUsuario);
+  }
+
   mostrarPantalla("screen-app");
   if (rol === "ADMIN") iniciarModuloDireccion(data);
   else if (rol === "DOCENTE") iniciarModuloDocente(data);
   else iniciarModuloFamilia(data);
 }
 
-async function recargarDatosApp() {
-  if (!APP.rol) return;
-  toast("🔄 Actualizando datos...");
-  await loginRol(APP.rol);
+async function recargarDatosApp(opciones = {}) {
+  if (!APP.rol || !APP.escuela || !APP.escuela.urlScript) return;
+  const silencioso = Boolean(opciones.silencioso);
+  if (!silencioso) toast("🔄 Actualizando datos...");
+
+  try {
+    let data = null;
+    if (APP.credenciales && APP.credenciales.ci && APP.credenciales.pin) {
+      const url = construirUrlLogin_(APP.rol, APP.credenciales.ci, APP.credenciales.pin) + "&_t=" + Date.now();
+      const res = await fetch(url);
+      data = await res.json();
+    }
+
+    if (data && data.status === "ok") {
+      APP.sesion = data;
+      if (typeof notifEvaluarSesion === "function") {
+        notifEvaluarSesion(data, { silencioso });
+      }
+      iniciarAppConRol(APP.rol, data);
+      if (!silencioso) toast("✅ Datos actualizados");
+    } else if (!silencioso) {
+      await loginRol(APP.rol);
+    }
+  } catch (e) {
+    if (!silencioso) toast("⚠️ No se pudo actualizar en este momento.");
+  }
 }
 
 function logout() {
   APP.sesion = null;
   APP.rol = null;
+  APP.credenciales = null;
   mostrarPantalla("screen-login");
   toast("👋 Sesión cerrada");
 }
 
-// RENDERIZADO DE MENÚ LATERAL Y BARRA MÓVIL INFERIOR
 function construirNavegacion(items, callbackNavegar) {
   window._navCallback = callbackNavegar;
   window._navItems = items;
@@ -330,7 +364,6 @@ function crearBotonMenuFlotante() {
   document.body.appendChild(b);
 }
 
-// HELPERS GLOBALES
 async function apiPostEscuela(payload) {
   payload.token = APP.escuela.token || "";
   const res = await fetch(APP.escuela.urlScript, {

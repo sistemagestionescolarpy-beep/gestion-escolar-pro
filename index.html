@@ -282,6 +282,7 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
     </div>
     <div class="top-actions">
       <span class="chip" id="userChip">Usuario</span>
+      <button type="button" class="btn notif-toggle-btn" style="background:rgba(255,255,255,0.18);color:white;border:1px solid rgba(255,255,255,0.3);padding:7px 12px;border-radius:999px;font-size:12px" onclick="notifAlternarSonido()" title="Activar o silenciar tono de avisos">🔔 Tono ON</button>
       <button class="btn" style="background:white;color:var(--navy);padding:7px 12px;border-radius:999px;font-size:12px" onclick="recargarDatosApp()">🔄 Actualizar</button>
       <button class="btn" style="background:white;color:var(--navy);padding:7px 12px;border-radius:999px;font-size:12px" onclick="logout()">Salir</button>
     </div>
@@ -297,9 +298,13 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
 <div class="toast" id="toast"></div>
 <div class="modal-bg" id="modalBg" onclick="if(event.target===this) closeModal()"><div class="modal" id="modalBox"></div></div>
 
+<script src="notificaciones_360.js"></script>
 <script src="saas_core.js"></script>
 <script src="mod_direccion.js"></script>
 <script src="mod_docente.js"></script>
 <script src="mod_familia.js"></script>
 </body>
 </html>
+```[cite: 7]
+
+Guarda este archivo y dime **listo** para entregarte el **Paso 3: `saas_core.js`** completo con el detector de mensajes/avisos y la recarga segura.
