@@ -1,7 +1,8 @@
 /**
  * NÚCLEO SAAS MULTIESCUELA - PORTAL EDUCATIVO 360
  * Acceso directo por enlace (?escuela=ESC_0001) o llave institucional privada.
- * Incluye notificaciones con tono y refresco automático suave cada 60 s.
+ * Incluye notificaciones con tono, refresco automático suave cada 60 s
+ * y re-renderizado automático ante mensajes/avisos nuevos.
  */
 
 const API_MAESTRA_URL = "https://script.google.com/macros/s/AKfycbwiZgWfwVe1XDlxETayXG540qoCj7pyZSJjBnCjiiOd5BKi60cf_ttsrmgq7IvElfhI/exec";
@@ -297,14 +298,26 @@ async function recargarDatosApp(opciones = {}) {
     }
 
     if (data && data.status === "ok") {
+      const prevMensajes = (APP.sesion && Array.isArray(APP.sesion.mensajes)) ? APP.sesion.mensajes.length : 0;
+      const prevAvisos = (APP.sesion && Array.isArray(APP.sesion.comunicados)) ? APP.sesion.comunicados.length : 0;
+
       APP.sesion = data;
+
       if (typeof notifEvaluarSesion === "function") {
-        // En auto-refresco silencioso SÍ reproduce tono y muestra toast solo si llegan IDs nuevos
         notifEvaluarSesion(data, { silencioso: false });
       }
-      if (!silencioso) {
+
+      const nuevosMensajes = Array.isArray(data.mensajes) ? data.mensajes.length : 0;
+      const nuevosAvisos = Array.isArray(data.comunicados) ? data.comunicados.length : 0;
+      const huboNovedad = nuevosMensajes > prevMensajes || nuevosAvisos > prevAvisos;
+
+      if (!silencioso || huboNovedad) {
+        const vistaPrevia = document.querySelector(".menu-btn.active")?.dataset?.nav;
         iniciarAppConRol(APP.rol, data);
-        toast("✅ Datos actualizados");
+        if (vistaPrevia && typeof seleccionarMenu === "function") {
+          seleccionarMenu(vistaPrevia);
+        }
+        if (!silencioso) toast("✅ Datos actualizados");
       }
     } else if (!silencioso) {
       await loginRol(APP.rol);
@@ -433,3 +446,4 @@ function descargarExcelCSV(nombreArchivo, filasArray) {
   link.download = nombreArchivo;
   link.click();
 }
+```[cite: 8]
