@@ -2,6 +2,7 @@
  * PORTAL DOCENTES (mod_docente.js) - ARCHIVO COMPLETO (CON 2 ETAPAS E1/E2)
  * Incluye:
  * - Selector de etapa del año lectivo (1.ª Etapa E1 / 2.ª Etapa E2)
+ * - Panel principal con TODAS las tareas y exámenes del docente (todos los cursos)
  * - Bloqueo automático (disabled) de columnas que ya tienen puntajes guardados
  *   al guardar en Planilla Oficial MEC (ACT/PROY)
  * - Lista de cotejo (10 indicadores):
@@ -13,9 +14,9 @@
  *   - Envío directo a la Planilla Oficial MEC (ACT/PROY)
  *   - Transcripción automática del instrumento en la FILA 3 de cada ACT/PROY
  *   - Auditoría automática de cambios (anterior -> nuevo) en LOG_CAMBIOS_NOTAS
- * - Constructor visual de exámenes/tareas (6 tipos de ítems)
+ * - Constructor visual de exámenes/tareas (6 tipos de ítems, sin opción A premarcada)
  * - Seguimiento detallado por alumno (ver examen resuelto ítem por ítem)
- * - Revisión y asignación de puntaje a Respuestas Breves y Fotos de Cuaderno
+ * - Revisión y ajuste manual de puntaje en Respuestas Breves, Cuaderno y Selección Única
  * - Control diario de Uniforme compartido con Dirección (sin duplicar por día)
  * - Registro de Aporte Voluntario ACE (Pago Total / Pago Parcial / Pendiente)
  */
@@ -134,7 +135,18 @@ function renderVistaDocente(sec) {
           <button class="btn btn-ghost" onclick="seleccionarMenu('cotejo')">☑️ Lista de Cotejo (10)</button>
         </div>
       </div>
+      <div class="card" style="margin-top:12px;border-top:4px solid var(--green)">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <div>
+            <div class="card-title" style="margin:0">📚 Todas mis tareas y exámenes (todos mis cursos)</div>
+            <div class="card-sub" style="margin:0">Acceso directo sin necesidad de cambiar la materia arriba</div>
+          </div>
+          <button class="btn btn-ghost" onclick="docCargarTodasTareasPanel(true)">🔄 Actualizar lista</button>
+        </div>
+        <div id="boxTodasTareasPanel"><small style="color:var(--muted)">⏳ Cargando tareas de todos sus cursos...</small></div>
+      </div>
     `;
+    setTimeout(() => docCargarTodasTareasPanel(false), 120);
   }
 
   if (sec === "notasRapida") {
@@ -485,6 +497,80 @@ function renderVistaDocente(sec) {
 }
 
 /* ============================================================================
+ * PANEL PRINCIPAL: TODAS LAS TAREAS DEL DOCENTE SIN CAMBIAR DE MATERIA
+ * ========================================================================== */
+async function docCargarTodasTareasPanel(forzar) {
+  const box = document.getElementById("boxTodasTareasPanel");
+  if (!box) return;
+  const asigs = APP.sesion.asignaciones || [];
+  if (!asigs.length) {
+    box.innerHTML = `<small style="color:var(--muted)">No tiene cursos asignados.</small>`;
+    return;
+  }
+
+  if (forzar || !window.DOC_TODAS_TAREAS_CACHE) {
+    const lista = [];
+    for (let i = 0; i < asigs.length; i++) {
+      const a = asigs[i];
+      try {
+        const q = `action=getDatosCursoDocente&grado=${encodeURIComponent(a.Grado_Curso)}&seccion=${encodeURIComponent(a.Seccion)}&turno=${encodeURIComponent(a.Turno)}&materia=${encodeURIComponent(a.Materia)}&ci_docente=${encodeURIComponent(APP.sesion.usuario.ci)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
+        const r = await fetch(`${APP.escuela.urlScript}?${q}`);
+        const d = await r.json();
+        (d.tareas || []).forEach(t => {
+          const ents = (d.entregas || []).filter(e => String(e.ID_Tarea).trim() === String(t.ID_Tarea).trim());
+          const pend = ents.filter(e => String(e.Estado_Revision || "").toUpperCase() === "PENDIENTE_REVISION").length;
+          lista.push({
+            idxCurso: i,
+            asig: a,
+            tarea: t,
+            cantEntregas: ents.length,
+            totalAlumnos: (d.alumnos || []).length,
+            porRevisar: pend
+          });
+        });
+      } catch (e) {}
+    }
+    window.DOC_TODAS_TAREAS_CACHE = lista;
+  }
+
+  const items = window.DOC_TODAS_TAREAS_CACHE || [];
+  if (!items.length) {
+    box.innerHTML = `<small style="color:var(--muted)">Aún no ha creado tareas en ninguno de sus cursos.</small>`;
+    return;
+  }
+
+  box.innerHTML = items.map(it => `
+    <div class="list-item" style="flex-wrap:wrap;gap:8px;border-left:4px solid ${it.tarea.Tipo_Tarea === 'INTERACTIVA' ? 'var(--green)' : 'var(--blue)'}">
+      <div style="flex:1;min-width:200px">
+        <b>${docEsc_(it.tarea.Titulo)}</b>
+        <span class="pill ${it.tarea.Tipo_Tarea === 'INTERACTIVA' ? 'pill-green' : 'pill-gray'}">${it.tarea.Tipo_Tarea}</span>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px">
+          ${docEsc_(it.asig.Grado_Curso)} "${docEsc_(it.asig.Seccion)}" (${docEsc_(it.asig.Turno)}) — <b>${docEsc_(it.asig.Materia)}</b>
+        </div>
+        <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">
+          <span class="pill pill-blue">📊 ${it.cantEntregas} / ${it.totalAlumnos} entregados</span>
+          ${it.porRevisar > 0 ? `<span class="pill pill-amber">✍️ ${it.porRevisar} por revisar</span>` : ""}
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="docIrATareaDesdePanel(${it.idxCurso}, '${it.tarea.ID_Tarea}')">👁️ Ir a revisar</button>
+    </div>
+  `).join("");
+}
+
+async function docIrATareaDesdePanel(idxCurso, idTarea) {
+  await cargarCursoDocente(idxCurso);
+  seleccionarMenu("tareas");
+  setTimeout(() => {
+    const sel = document.getElementById("selTarSeg");
+    if (sel) {
+      sel.value = idTarea;
+      docRenderEntregas();
+    }
+    document.getElementById("cardSeguimiento")?.scrollIntoView({ behavior: "smooth" });
+  }, 150);
+}
+
+/* ============================================================================
  * CARGA RÁPIDA DE NOTAS + CARGAR NOTAS ACTUALES (CON SALTO POR ENTER)
  * ========================================================================== */
 function docRenderListaNotasRapida() {
@@ -754,12 +840,18 @@ function docAbrirRevisionAlumno(idTar, ciAl) {
       const ops = p.opciones || [];
       const corr = Array.isArray(p.correctas) ? Number(p.correctas[0]) : -1;
       const ok = Number(resp) === corr;
+      const ptsMostrar = manualPrev[p.id] !== undefined ? Number(manualPrev[p.id]) : (ok ? pts : 0);
       autoPts = ok ? pts : 0;
-      estadoBadge = ok ? `<span class="pill pill-green">✅ ${autoPts}/${pts} pts</span>` : `<span class="pill pill-red">❌ 0/${pts} pts</span>`;
+      const okMostrar = ptsMostrar > 0;
+      estadoBadge = `<span id="badgeBreve_${p.id}" class="pill ${okMostrar ? 'pill-green' : 'pill-red'}">${okMostrar ? '✅' : '❌'} ${ptsMostrar}/${pts} pts</span>`;
       detalleHTML = `
         <div style="font-size:12.5px;margin-top:4px">
           Marcó: <b>${resp !== undefined && ops[resp] ? docEsc_(ops[resp]) : "(Sin responder)"}</b><br>
           Correcta: <span style="color:var(--green);font-weight:700">${ops[corr] ? docEsc_(ops[corr]) : "—"}</span>
+        </div>
+        <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn btn-success" style="padding:3px 8px;font-size:11px" onclick="docSetPuntajeBreve(${p.id}, ${pts}, ${pts})">✅ Dar por correcta (${pts} pts)</button>
+          <button type="button" class="btn btn-ghost" style="padding:3px 8px;font-size:11px;color:#B91C1C" onclick="docSetPuntajeBreve(${p.id}, 0, ${pts})">❌ 0 pts</button>
         </div>
       `;
     } else if (tipo === "multiple") {
@@ -770,7 +862,8 @@ function docAbrirRevisionAlumno(idTar, ciAl) {
       const errores = sel.filter(i => !okArr.includes(i)).length;
       const frac = okArr.length ? Math.max(0, (aciertos - errores) / okArr.length) : 0;
       autoPts = Math.round(pts * frac * 10) / 10;
-      estadoBadge = autoPts === pts ? `<span class="pill pill-green">✅ ${autoPts}/${pts} pts</span>` : `<span class="pill pill-amber">${autoPts}/${pts} pts</span>`;
+      const ptsMostrar = manualPrev[p.id] !== undefined ? Number(manualPrev[p.id]) : autoPts;
+      estadoBadge = `<span id="badgeBreve_${p.id}" class="pill ${ptsMostrar === pts ? 'pill-green' : 'pill-amber'}">${ptsMostrar === pts ? '✅' : ''}${ptsMostrar}/${pts} pts</span>`;
       detalleHTML = `
         <div style="font-size:12.5px;margin-top:4px">
           Marcó: <b>${sel.length ? sel.map(i => docEsc_(ops[i])).join(", ") : "(Ninguna)"}</b><br>
@@ -781,7 +874,9 @@ function docAbrirRevisionAlumno(idTar, ciAl) {
       const ops = (Array.isArray(p.opciones) && p.opciones.length === 2) ? p.opciones : ["Verdadero", "Falso"];
       const ok = Number(resp) === Number(p.correcta);
       autoPts = ok ? pts : 0;
-      estadoBadge = ok ? `<span class="pill pill-green">✅ ${autoPts}/${pts} pts</span>` : `<span class="pill pill-red">❌ 0/${pts} pts</span>`;
+      const ptsMostrar = manualPrev[p.id] !== undefined ? Number(manualPrev[p.id]) : autoPts;
+      const okMostrar = ptsMostrar > 0;
+      estadoBadge = `<span id="badgeBreve_${p.id}" class="pill ${okMostrar ? 'pill-green' : 'pill-red'}">${okMostrar ? '✅' : '❌'} ${ptsMostrar}/${pts} pts</span>`;
       detalleHTML = `
         <div style="font-size:12.5px;margin-top:4px">
           Eligió: <b>${resp !== undefined && ops[resp] ? docEsc_(ops[resp]) : "(Sin responder)"}</b> ·
@@ -793,14 +888,16 @@ function docAbrirRevisionAlumno(idTar, ciAl) {
       const dadas = Array.isArray(resp) ? resp : [];
       const bien = pares.filter((par, i) => String(dadas[i] || "").trim().toLowerCase() === String(par.der || "").trim().toLowerCase()).length;
       autoPts = pares.length ? Math.round(pts * (bien / pares.length) * 10) / 10 : 0;
-      estadoBadge = `<span class="pill ${autoPts === pts ? 'pill-green' : 'pill-amber'}">${autoPts}/${pts} pts</span>`;
+      const ptsMostrar = manualPrev[p.id] !== undefined ? Number(manualPrev[p.id]) : autoPts;
+      estadoBadge = `<span id="badgeBreve_${p.id}" class="pill ${ptsMostrar === pts ? 'pill-green' : 'pill-amber'}">${ptsMostrar}/${pts} pts</span>`;
       detalleHTML = pares.map((par, i) => `<div style="font-size:12px">${docEsc_(par.izq)} → <b>${docEsc_(dadas[i] || "—")}</b> ${String(dadas[i] || "").trim().toLowerCase() === String(par.der || "").trim().toLowerCase() ? "✅" : `❌ (era ${docEsc_(par.der)})`}</div>`).join("");
     } else if (tipo === "ordenamiento" || tipo === "jerarquizacion") {
       const items = p.items || [];
       const dados = Array.isArray(resp) ? resp : [];
       const bien = items.filter((_, pos) => Number(dados[pos]) === pos).length;
       autoPts = items.length ? Math.round(pts * (bien / items.length) * 10) / 10 : 0;
-      estadoBadge = `<span class="pill ${autoPts === pts ? 'pill-green' : 'pill-amber'}">${autoPts}/${pts} pts</span>`;
+      const ptsMostrar = manualPrev[p.id] !== undefined ? Number(manualPrev[p.id]) : autoPts;
+      estadoBadge = `<span id="badgeBreve_${p.id}" class="pill ${ptsMostrar === pts ? 'pill-green' : 'pill-amber'}">${ptsMostrar}/${pts} pts</span>`;
       detalleHTML = `<div style="font-size:12px">Orden del alumno: ${dados.map(k => docEsc_(items[k] || "")).join(" → ")}</div>`;
     } else {
       const ptsGuardados = manualPrev[p.id] !== undefined ? Number(manualPrev[p.id]) : 0;
@@ -856,8 +953,8 @@ function docSetPuntajeBreve(pid, val, maxPts) {
   if (inp) inp.value = limpio;
   const badge = document.getElementById(`badgeBreve_${pid}`);
   if (badge) {
-    badge.className = "pill pill-green";
-    badge.textContent = `✅ Calificado: ${limpio}/${maxPts} pts`;
+    badge.className = limpio > 0 ? "pill pill-green" : "pill pill-red";
+    badge.textContent = `${limpio > 0 ? "✅" : "❌"} ${limpio}/${maxPts} pts`;
   }
   docRecalcularTotalRevision();
 }
@@ -873,6 +970,12 @@ function docRecalcularTotalRevision() {
     const tipo = String(p.tipo || "unica").toLowerCase();
     const pts = Number(p.puntos || p.pts || 1);
     const resp = ctx.respObj[p.id];
+
+    // Si el docente ajustó manualmente este ítem, respetar ese puntaje
+    if (ctx.manual && ctx.manual[p.id] !== undefined) {
+      total += Number(ctx.manual[p.id] || 0);
+      continue;
+    }
 
     if (tipo === "unica") {
       const corr = Array.isArray(p.correctas) ? Number(p.correctas[0]) : -1;
@@ -929,6 +1032,7 @@ async function docGuardarRevisionInteractiva() {
     puntaje_obtenido: nuevoTotal,
     estado_revision: "CALIFICADO"
   });
+  window.DOC_TODAS_TAREAS_CACHE = null;
   toast(`✅ Calificación actualizada: ${nuevoTotal} / ${ctx.tar.Total_Puntos} pts`);
   await docRefrescarEntregas();
 }
@@ -947,6 +1051,7 @@ async function docGuardarRevisionCuaderno(idTar, ciAl) {
     puntaje_obtenido: pts,
     estado_revision: "CALIFICADO"
   });
+  window.DOC_TODAS_TAREAS_CACHE = null;
   toast(`✅ Calificación guardada: ${pts} pts`);
   await docRefrescarEntregas();
 }
@@ -970,7 +1075,7 @@ function docAbrirBuilderInteractiva() {
 function docNuevoItemBuilder(tipo) {
   const id = Date.now() + Math.floor(Math.random() * 999);
   const base = { id, tipo, q: "", puntos: 1, explicacion: "" };
-  if (tipo === "unica")        return { ...base, opciones: ["", "", "", ""], correctas: [0] };
+  if (tipo === "unica")        return { ...base, opciones: ["", "", "", ""], correctas: [] };
   if (tipo === "multiple")     return { ...base, opciones: ["", "", "", ""], correctas: [] };
   if (tipo === "doble")        return { ...base, opciones: ["Verdadero", "Falso"], correcta: 0 };
   if (tipo === "pareamiento")  return { ...base, pares: [{ izq: "", der: "" }, { izq: "", der: "" }, { izq: "", der: "" }] };
@@ -1184,6 +1289,7 @@ async function docPublicarBuilderInteractiva() {
     total_puntos: totalPts,
     ci_docente: APP.sesion.usuario.ci
   });
+  window.DOC_TODAS_TAREAS_CACHE = null;
   toast(`✅ Evaluación publicada (${preguntas.length} ítems · ${totalPts} pts)`);
   recargarDatosApp();
 }
@@ -1221,6 +1327,7 @@ async function docPublicarCuaderno() {
     materia: asig.Materia, titulo, tipo_tarea: "CUADERNO",
     consigna_preguntas: { consigna }, total_puntos: totalPts, ci_docente: APP.sesion.usuario.ci
   });
+  window.DOC_TODAS_TAREAS_CACHE = null;
   toast("✅ Tarea de cuaderno publicada");
   recargarDatosApp();
 }
