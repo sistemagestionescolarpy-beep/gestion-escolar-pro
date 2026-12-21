@@ -15,7 +15,7 @@
  *   - Transcripción automática del instrumento en la FILA 3 de cada ACT/PROY
  *   - Auditoría automática de cambios (anterior -> nuevo) en LOG_CAMBIOS_NOTAS
  * - Constructor visual de exámenes/tareas (6 tipos de ítems, sin opción A premarcada)
- *   + Material de lectura y Enlace de apoyo (YouTube / Drive / web)
+ *   + Material de lectura, Enlace de apoyo (YouTube / Drive / web) e Intentos permitidos
  * - Editar, eliminar e imprimir en PDF tareas (cuaderno e interactivas)
  * - Seguimiento detallado por alumno (ver examen resuelto ítem por ítem)
  * - Revisión y ajuste manual de puntaje en Respuestas Breves, Cuaderno y Selección Única
@@ -243,6 +243,7 @@ function renderVistaDocente(sec) {
             let cfg = {};
             try { cfg = JSON.parse(t.Consigna_Preguntas_JSON || "{}"); } catch (e) {}
             const cantItems = (cfg.preguntas || []).length;
+            const maxInt = Number(cfg.maxIntentos || 0);
             return `
               <div class="list-item" style="align-items:flex-start;border-left:4px solid ${t.Tipo_Tarea === 'INTERACTIVA' ? 'var(--green)' : 'var(--blue)'}">
                 <div class="avatar">${t.Tipo_Tarea === "INTERACTIVA" ? "✨" : "📸"}</div>
@@ -250,7 +251,7 @@ function renderVistaDocente(sec) {
                   <b>${docEsc_(t.Titulo)}</b>
                   <span class="pill ${t.Tipo_Tarea === 'INTERACTIVA' ? 'pill-green' : 'pill-gray'}">${t.Tipo_Tarea === 'INTERACTIVA' ? 'INTERACTIVA' : 'CUADERNO'}</span>
                   <div style="font-size:12px;color:var(--muted);margin-top:3px">
-                    Turno: ${t.Turno_Destino} · Puntaje total: <b>${t.Total_Puntos} pts</b> ${cantItems ? `· ${cantItems} ítems` : ""}
+                    Turno: ${t.Turno_Destino} · Puntaje total: <b>${t.Total_Puntos} pts</b> ${cantItems ? `· ${cantItems} ítems` : ""} ${t.Tipo_Tarea === "INTERACTIVA" ? `· Intentos: <b>${maxInt > 0 ? maxInt : "Ilimitados"}</b>` : ""}
                   </div>
                   ${cfg.materialEnlace ? `<div style="font-size:11.5px;margin-top:3px"><a href="${docEsc_(cfg.materialEnlace)}" target="_blank" rel="noopener">🔗 Enlace de apoyo ↗</a></div>` : ""}
                   <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
@@ -1080,6 +1081,7 @@ function docAbrirBuilderInteractiva() {
     titulo: "",
     turno: DOC_CTX.asig.Turno || "Mañana",
     vence: hoy,
+    maxIntentos: 1,
     materialTexto: "",
     materialEnlace: "",
     items: []
@@ -1123,6 +1125,7 @@ function docRenderBuilderModal() {
   const b = DOC_CTX.builder;
   const totalPts = b.items.reduce((s, it) => s + (Number(it.puntos) || 1), 0);
   const esEdicion = Boolean(b.id_tarea_edit);
+  const maxInt = Number(b.maxIntentos || 0);
 
   openModal(`
     <h3 style="color:var(--navy);margin:0 0 2px">${esEdicion ? "✏️ Editar Evaluación / Tarea Interactiva" : "✨ Crear Evaluación / Tarea Interactiva"}</h3>
@@ -1146,6 +1149,16 @@ function docRenderBuilderModal() {
         <label style="font-size:12px;font-weight:700">Fecha límite</label>
         <input type="date" class="input" value="${b.vence}" onchange="DOC_CTX.builder.vence=this.value" style="margin-top:4px">
       </div>
+    </div>
+
+    <div style="margin-bottom:10px">
+      <label style="font-size:12px;font-weight:700">Intentos permitidos al estudiante</label>
+      <select class="select" onchange="DOC_CTX.builder.maxIntentos=Number(this.value)" style="margin-top:4px">
+        <option value="1" ${maxInt === 1 ? "selected" : ""}>1 intento (Evaluación / Examen)</option>
+        <option value="2" ${maxInt === 2 ? "selected" : ""}>2 intentos</option>
+        <option value="3" ${maxInt === 3 ? "selected" : ""}>3 intentos</option>
+        <option value="0" ${maxInt === 0 ? "selected" : ""}>Sin límite (Práctica libre)</option>
+      </select>
     </div>
 
     <div style="background:#F8FBFF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;margin-bottom:10px">
@@ -1308,6 +1321,7 @@ async function docPublicarBuilderInteractiva() {
     titulo: b.titulo.trim(),
     tipo_tarea: "INTERACTIVA",
     consigna_preguntas: {
+      maxIntentos: Number(b.maxIntentos || 0),
       materialTexto: b.materialTexto.trim(),
       materialEnlace: (b.materialEnlace || "").trim(),
       preguntas
@@ -1381,6 +1395,7 @@ function docAbrirEditarTarea(idTar) {
       titulo: String(tar.Titulo || ""),
       turno: String(tar.Turno_Destino || DOC_CTX.asig.Turno || "Mañana"),
       vence: String(tar.Fecha_Vencimiento || "").slice(0, 10),
+      maxIntentos: cfg.maxIntentos !== undefined ? Number(cfg.maxIntentos) : 1,
       materialTexto: String(cfg.materialTexto || ""),
       materialEnlace: String(cfg.materialEnlace || ""),
       items: Array.isArray(cfg.preguntas) ? JSON.parse(JSON.stringify(cfg.preguntas)) : []

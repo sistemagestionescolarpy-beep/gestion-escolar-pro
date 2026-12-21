@@ -3,7 +3,8 @@
  * Incluye:
  * - Boletín Oficial MEC (CONSULTA ALUMNOA / CONSULTA ALUMNO · columnas B a I)
  * - Exportar Boletín a PDF
- * - Tareas interactivas (6 tipos de ítems + texto y enlace de apoyo unificados en una sola hoja)
+ * - Tareas interactivas (6 tipos de ítems + texto y enlace unificados + control de intentos)
+ * - Modal de examen rediseñado (encabezado, barra de progreso, contador de respondidas)
  * - Tareas de cuaderno con foto a Drive
  * - Asistencia, Uniforme, Aporte ACE (mensajes motivadores por estado)
  * - Avisos con acuse de lectura y Mensajes directos al docente
@@ -28,6 +29,19 @@ function famUrlSegura_(url) {
   const u = String(url || "").trim();
   if (/^https?:\/\//i.test(u)) return u;
   return "";
+}
+
+function famIntentosUsados_(idTar, entregas) {
+  const idLimpio = String(idTar).trim();
+  const key = `intentos360_${(APP.escuela && APP.escuela.id) || "ESC"}_${(APP.sesion && APP.sesion.alumno && APP.sesion.alumno.CI_Alumno) || ""}_${idLimpio}`;
+  const localCount = Number(localStorage.getItem(key) || 0);
+  const ent = (entregas || []).find(e => String(e.ID_Tarea).trim() === idLimpio);
+  let srvCount = ent ? 1 : 0;
+  try {
+    const r = JSON.parse(ent?.Respuestas_JSON || "{}");
+    if (Number(r.__intentos || 0) > srvCount) srvCount = Number(r.__intentos);
+  } catch (e) {}
+  return Math.max(localCount, srvCount);
 }
 
 function iniciarModuloFamilia(data) {
@@ -101,6 +115,9 @@ function renderVistaFamilia(sec) {
           let cfg = {};
           try { cfg = JSON.parse(t.Consigna_Preguntas_JSON || "{}"); } catch (e) {}
           const enlaceSeguro = famUrlSegura_(cfg.materialEnlace);
+          const maxInt = Number(cfg.maxIntentos || 0);
+          const usados = famIntentosUsados_(idTar, entregas);
+          const agotado = maxInt > 0 && usados >= maxInt;
 
           return `
             <div class="list-item" style="align-items:flex-start;border-left:4px solid ${t.Tipo_Tarea === 'INTERACTIVA' ? 'var(--green)' : 'var(--blue)'}">
@@ -110,6 +127,7 @@ function renderVistaFamilia(sec) {
                 <span class="pill pill-blue">${famEsc_(t.Materia)}</span>
                 <div style="font-size:12px;color:var(--muted);margin-top:3px">
                   Vence: ${famEsc_(String(t.Fecha_Vencimiento || "").slice(0, 10))} · Puntaje: <b>${famEsc_(t.Total_Puntos)} pts</b>
+                  ${t.Tipo_Tarea === "INTERACTIVA" ? ` · Intentos: <b>${usados}${maxInt > 0 ? " / " + maxInt : " (Ilimitados)"}</b>` : ""}
                 </div>
                 ${(cfg.materialTexto || enlaceSeguro) ? `
                   <div style="margin-top:8px;padding:10px 12px;border-radius:10px;background:#F8FAFC;border:1px solid #CBD5E1;font-size:12.5px;color:#334155">
@@ -132,7 +150,9 @@ function renderVistaFamilia(sec) {
                 }
                 ${!esTutor ? (
                   t.Tipo_Tarea === "INTERACTIVA"
-                    ? `<button class="btn btn-primary" style="padding:7px 12px;font-size:12px" onclick="famAbrirInteractiva('${idTar}')">${ent ? "Reintentar / Ver" : "Resolver ahora →"}</button>`
+                    ? (agotado
+                        ? `<span class="pill pill-gray">🔒 Intentos agotados</span>`
+                        : `<button class="btn btn-primary" style="padding:7px 12px;font-size:12px" onclick="famAbrirInteractiva('${idTar}')">${ent ? "Reintentar →" : "Resolver ahora →"}</button>`)
                     : `<button class="btn btn-success" style="padding:7px 12px;font-size:12px" onclick="famAbrirFotoCuaderno('${idTar}')">${ent ? "Actualizar foto" : "📸 Subir foto"}</button>`
                 ) : ""}
               </div>
@@ -396,6 +416,12 @@ function famAbrirInteractiva(idTar) {
   let cfg = {};
   try { cfg = JSON.parse(tar.Consigna_Preguntas_JSON || "{}"); } catch (e) {}
 
+  const maxInt = Number(cfg.maxIntentos || 0);
+  const usados = famIntentosUsados_(idTar, APP.sesion.entregas || []);
+  if (maxInt > 0 && usados >= maxInt) {
+    return toast(`🔒 Ya alcanzó el límite de ${maxInt} intento(s) permitidos.`);
+  }
+
   FAM_CTX.tareaActiva = tar;
   FAM_CTX.cfgActiva = cfg;
   FAM_CTX.respuestas = {};
@@ -415,42 +441,76 @@ function famRenderPreguntaInteractiva() {
     return famFinalizarInteractiva();
   }
 
+  const totalPregs = pregs.length || 1;
+  const pct = Math.round(((i + 1) / totalPregs) * 100);
+  const respondidas = pregs.filter(pr => {
+    const v = FAM_CTX.respuestas[pr.id];
+    if (Array.isArray(v)) return v.length > 0;
+    return v !== undefined && String(v).trim() !== "";
+  }).length;
+
+  const maxInt = Number(cfg.maxIntentos || 0);
+  const usados = famIntentosUsados_(tar.ID_Tarea, APP.sesion.entregas || []);
+  const etiquetaIntento = maxInt > 0 ? `Intento ${usados + 1} de ${maxInt}` : "Práctica libre";
+
   const respActual = FAM_CTX.respuestas[p.id];
   const tipo = String(p.tipo || "unica").toLowerCase();
   let cuerpo = "";
 
   if (tipo === "unica") {
-    cuerpo = (p.opciones || []).map((op, oi) => `
-      <label class="list-item" style="cursor:pointer">
-        <input type="radio" name="famOpt_${p.id}" ${Number(respActual) === oi ? "checked" : ""} onchange="FAM_CTX.respuestas[${p.id}]=${oi}">
-        <span><b>${String.fromCharCode(65 + oi)}.</b> ${famEsc_(op)}</span>
-      </label>
-    `).join("");
+    cuerpo = (p.opciones || []).map((op, oi) => {
+      const sel = Number(respActual) === oi;
+      return `
+        <label class="list-item" style="cursor:pointer;border-radius:10px;border:1.5px solid ${sel ? "var(--navy)" : "#E2E8F0"};background:${sel ? "#EFF6FF" : "#FFFFFF"};margin-bottom:6px">
+          <input type="radio" name="famOpt_${p.id}" ${sel ? "checked" : ""} onchange="FAM_CTX.respuestas[${p.id}]=${oi};famRenderPreguntaInteractiva()">
+          <span style="font-size:13.5px"><b>${String.fromCharCode(65 + oi)}.</b> ${famEsc_(op)}</span>
+        </label>
+      `;
+    }).join("");
   } else if (tipo === "multiple") {
     const sel = Array.isArray(respActual) ? respActual : [];
-    cuerpo = (p.opciones || []).map((op, oi) => `
-      <label class="list-item" style="cursor:pointer">
-        <input type="checkbox" ${sel.includes(oi) ? "checked" : ""} onchange="const arr=FAM_CTX.respuestas[${p.id}]||[]; const k=arr.indexOf(${oi}); if(k>=0)arr.splice(k,1); else arr.push(${oi}); FAM_CTX.respuestas[${p.id}]=arr;">
-        <span><b>${String.fromCharCode(65 + oi)}.</b> ${famEsc_(op)}</span>
-      </label>
-    `).join("");
+    cuerpo = (p.opciones || []).map((op, oi) => {
+      const marcado = sel.includes(oi);
+      return `
+        <label class="list-item" style="cursor:pointer;border-radius:10px;border:1.5px solid ${marcado ? "var(--navy)" : "#E2E8F0"};background:${marcado ? "#EFF6FF" : "#FFFFFF"};margin-bottom:6px">
+          <input type="checkbox" ${marcado ? "checked" : ""} onchange="const arr=FAM_CTX.respuestas[${p.id}]||[]; const k=arr.indexOf(${oi}); if(k>=0)arr.splice(k,1); else arr.push(${oi}); FAM_CTX.respuestas[${p.id}]=arr;famRenderPreguntaInteractiva()">
+          <span style="font-size:13.5px"><b>${String.fromCharCode(65 + oi)}.</b> ${famEsc_(op)}</span>
+        </label>
+      `;
+    }).join("");
   } else if (tipo === "doble" || tipo === "vf") {
     const ops = (Array.isArray(p.opciones) && p.opciones.length === 2) ? p.opciones : ["Verdadero", "Falso"];
-    cuerpo = ops.map((op, oi) => `
-      <label class="list-item" style="cursor:pointer">
-        <input type="radio" name="famDob_${p.id}" ${Number(respActual) === oi ? "checked" : ""} onchange="FAM_CTX.respuestas[${p.id}]=${oi}">
-        <b>${famEsc_(op)}</b>
-      </label>
-    `).join("");
+    cuerpo = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">` + ops.map((op, oi) => {
+      const sel = Number(respActual) === oi;
+      return `
+        <label class="list-item" style="cursor:pointer;justify-content:center;border-radius:10px;border:1.5px solid ${sel ? "var(--navy)" : "#E2E8F0"};background:${sel ? "#EFF6FF" : "#FFFFFF"}">
+          <input type="radio" name="famDob_${p.id}" ${sel ? "checked" : ""} onchange="FAM_CTX.respuestas[${p.id}]=${oi};famRenderPreguntaInteractiva()">
+          <b>${famEsc_(op)}</b>
+        </label>
+      `;
+    }).join("") + `</div>`;
   } else {
-    cuerpo = `<textarea class="textarea" oninput="FAM_CTX.respuestas[${p.id}]=this.value" placeholder="Escriba su respuesta aquí...">${famEsc_(respActual || "")}</textarea>`;
+    cuerpo = `<textarea class="textarea" rows="4" oninput="FAM_CTX.respuestas[${p.id}]=this.value" placeholder="Escriba su respuesta con claridad..." style="background:#FFFFFF">${famEsc_(respActual || "")}</textarea>`;
   }
 
   openModal(`
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-      <h3 style="color:var(--navy);margin:0">${famEsc_(tar.Titulo)}</h3>
-      <span class="pill pill-blue">${i + 1} / ${pregs.length}</span>
+    <div style="background:linear-gradient(135deg,var(--navy),var(--blue));color:#FFFFFF;border-radius:12px;padding:12px 14px;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">
+        <div>
+          <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;opacity:0.85">${famEsc_(tar.Materia || "Evaluación")} · ${famEsc_(etiquetaIntento)}</div>
+          <h3 style="margin:2px 0 0;font-size:16px;color:#FFFFFF">${famEsc_(tar.Titulo)}</h3>
+        </div>
+        <span class="pill" style="background:rgba(255,255,255,0.18);color:#FFFFFF">Pregunta ${i + 1} / ${totalPregs}</span>
+      </div>
+      <div style="margin-top:10px;background:rgba(255,255,255,0.2);height:6px;border-radius:999px;overflow:hidden">
+        <div style="width:${pct}%;height:100%;background:#34D399;transition:width .2s ease"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;opacity:0.9;margin-top:5px">
+        <span>Respondidas: <b>${respondidas}</b> de ${totalPregs}</span>
+        <span>Valor: <b>${Number(p.puntos || p.pts || 1)} pts</b></span>
+      </div>
     </div>
+
     ${(cfg.materialTexto || enlaceSeguro) ? `
       <div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;background:#F8FAFC;border:1px solid #CBD5E1;font-size:12.5px;color:#334155">
         ${cfg.materialTexto ? `<div>${famEsc_(cfg.materialTexto).replace(/\n/g, "<br>")}</div>` : ""}
@@ -462,9 +522,15 @@ function famRenderPreguntaInteractiva() {
         ` : ""}
       </div>
     ` : ""}
-    <p style="font-weight:700;margin-bottom:10px">${famEsc_(p.q)} <small style="color:var(--muted)">(${Number(p.puntos || p.pts || 1)} pts)</small></p>
-    ${cuerpo}
-    <div style="display:flex;justify-content:space-between;gap:8px;margin-top:14px">
+
+    <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;padding:12px;margin-bottom:10px">
+      <div style="font-size:14px;font-weight:700;color:#0F172A;margin-bottom:10px">
+        ${i + 1}. ${famEsc_(p.q)}
+      </div>
+      ${cuerpo}
+    </div>
+
+    <div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px">
       <button class="btn btn-ghost" onclick="FAM_CTX.idxPregunta=Math.max(0,FAM_CTX.idxPregunta-1);famRenderPreguntaInteractiva()" ${i === 0 ? "disabled" : ""}>← Anterior</button>
       ${i < pregs.length - 1
         ? `<button class="btn btn-primary" onclick="FAM_CTX.idxPregunta++;famRenderPreguntaInteractiva()">Siguiente →</button>`
@@ -495,13 +561,18 @@ async function famFinalizarInteractiva() {
     }
   }
 
+  const idLimpio = String(tar.ID_Tarea).trim();
+  const key = `intentos360_${(APP.escuela && APP.escuela.id) || "ESC"}_${APP.sesion.alumno.CI_Alumno}_${idLimpio}`;
+  const nuevoIntento = famIntentosUsados_(idLimpio, APP.sesion.entregas || []) + 1;
+  localStorage.setItem(key, String(nuevoIntento));
+
   closeModal();
   toast("⏳ Enviando evaluación...");
   await apiPostEscuela({
     action: "entregarTarea",
     id_tarea: tar.ID_Tarea,
     ci_alumno: APP.sesion.alumno.CI_Alumno,
-    respuestas: FAM_CTX.respuestas,
+    respuestas: { ...FAM_CTX.respuestas, __intentos: nuevoIntento },
     foto_url: "",
     puntaje_obtenido: total,
     estado_revision: tieneBreve ? "PENDIENTE_REVISION" : "CALIFICADO"
