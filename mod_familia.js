@@ -3,7 +3,7 @@
  * Incluye:
  * - Boletín Oficial MEC (CONSULTA ALUMNOA / CONSULTA ALUMNO · columnas B a I)
  * - Exportar Boletín a PDF
- * - Tareas interactivas (6 tipos de ítems + material de lectura + enlace de apoyo YouTube/Drive/web)
+ * - Tareas interactivas (6 tipos de ítems + texto y enlace de apoyo unificados en una sola hoja)
  * - Tareas de cuaderno con foto a Drive
  * - Asistencia, Uniforme, Aporte ACE (mensajes motivadores por estado)
  * - Avisos con acuse de lectura y Mensajes directos al docente
@@ -13,6 +13,7 @@ window.FAM_CTX = {
   respuestas: {},
   fotoTemp: "",
   tareaActiva: null,
+  cfgActiva: null,
   idxPregunta: 0
 };
 
@@ -110,14 +111,17 @@ function renderVistaFamilia(sec) {
                 <div style="font-size:12px;color:var(--muted);margin-top:3px">
                   Vence: ${famEsc_(String(t.Fecha_Vencimiento || "").slice(0, 10))} · Puntaje: <b>${famEsc_(t.Total_Puntos)} pts</b>
                 </div>
-                ${cfg.materialTexto ? `<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#F8FAFC;border:1px solid var(--border);font-size:12.5px;color:#334155">${famEsc_(cfg.materialTexto).replace(/\n/g, "<br>")}</div>` : ""}
-                ${enlaceSeguro ? `
-                  <div style="margin-top:8px;padding:8px 12px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-                    <div style="font-size:12px;color:#1E3A8A;min-width:0;flex:1">
-                      <b>🔗 Material de apoyo:</b>
-                      <span style="display:block;font-size:11px;color:#334155;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${famEsc_(enlaceSeguro)}</span>
-                    </div>
-                    <a href="${famEsc_(enlaceSeguro)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="padding:6px 11px;font-size:12px">Abrir enlace ↗</a>
+                ${(cfg.materialTexto || enlaceSeguro) ? `
+                  <div style="margin-top:8px;padding:10px 12px;border-radius:10px;background:#F8FAFC;border:1px solid #CBD5E1;font-size:12.5px;color:#334155">
+                    ${cfg.materialTexto ? `<div>${famEsc_(cfg.materialTexto).replace(/\n/g, "<br>")}</div>` : ""}
+                    ${enlaceSeguro ? `
+                      <div style="${cfg.materialTexto ? "margin-top:8px;padding-top:8px;border-top:1px dashed #CBD5E1;" : ""}display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                        <span style="font-size:12px;color:#1E3A8A;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0">
+                          <b>🔗 Enlace:</b> ${famEsc_(enlaceSeguro)}
+                        </span>
+                        <a href="${famEsc_(enlaceSeguro)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="padding:5px 10px;font-size:12px">Abrir enlace ↗</a>
+                      </div>
+                    ` : ""}
                   </div>
                 ` : ""}
               </div>
@@ -447,7 +451,17 @@ function famRenderPreguntaInteractiva() {
       <h3 style="color:var(--navy);margin:0">${famEsc_(tar.Titulo)}</h3>
       <span class="pill pill-blue">${i + 1} / ${pregs.length}</span>
     </div>
-    ${enlaceSeguro ? `<div style="margin-bottom:8px"><a href="${famEsc_(enlaceSeguro)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost" style="padding:5px 10px;font-size:12px">🔗 Ver material de apoyo (YouTube / Drive) ↗</a></div>` : ""}
+    ${(cfg.materialTexto || enlaceSeguro) ? `
+      <div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;background:#F8FAFC;border:1px solid #CBD5E1;font-size:12.5px;color:#334155">
+        ${cfg.materialTexto ? `<div>${famEsc_(cfg.materialTexto).replace(/\n/g, "<br>")}</div>` : ""}
+        ${enlaceSeguro ? `
+          <div style="${cfg.materialTexto ? "margin-top:8px;padding-top:8px;border-top:1px dashed #CBD5E1;" : ""}display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <span style="font-size:11.5px;color:#1E3A8A;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0"><b>🔗 Enlace:</b> ${famEsc_(enlaceSeguro)}</span>
+            <a href="${famEsc_(enlaceSeguro)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost" style="padding:4px 9px;font-size:11.5px">Abrir ↗</a>
+          </div>
+        ` : ""}
+      </div>
+    ` : ""}
     <p style="font-weight:700;margin-bottom:10px">${famEsc_(p.q)} <small style="color:var(--muted)">(${Number(p.puntos || p.pts || 1)} pts)</small></p>
     ${cuerpo}
     <div style="display:flex;justify-content:space-between;gap:8px;margin-top:14px">
