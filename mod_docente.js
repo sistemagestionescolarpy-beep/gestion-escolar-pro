@@ -2,7 +2,7 @@
  * PORTAL DOCENTES (mod_docente.js) - ARCHIVO COMPLETO (CON 2 ETAPAS E1/E2)
  * Incluye:
  * - Selector de etapa del año lectivo (1.ª Etapa E1 / 2.ª Etapa E2)
- * - Panel principal con TODAS las tareas y exámenes del docente (carga en paralelo)
+ * - Panel principal con TODAS las tareas y exámenes del docente (carga en paralelo, deduplicada)
  * - Detección automática del mismo examen/tarea al guardar en Planilla Oficial MEC
  *   (evita guardar el mismo examen en una columna distinta si se guarda por separado)
  * - Bloqueo automático (disabled) de las demás columnas que ya tienen puntajes guardados
@@ -30,7 +30,8 @@ window.DOC_CTX = {
   builder: null,
   notasPreviasRapida: {},
   colActualRapida: null,
-  etapaActual: "E1"
+  etapaActual: "E1",
+  cargandoTodasTareas: false
 };
 
 const TIPOS_ITEM_360 = [
@@ -507,46 +508,64 @@ function renderVistaDocente(sec) {
 }
 
 /* ============================================================================
- * PANEL PRINCIPAL: TODAS LAS TAREAS DEL DOCENTE (CARGA EN PARALELO)
+ * PANEL PRINCIPAL: TODAS LAS TAREAS DEL DOCENTE (CARGA EN PARALELO, DEDUPLICADA)
  * ========================================================================== */
 async function docCargarTodasTareasPanel(forzar) {
   const box = document.getElementById("boxTodasTareasPanel");
   if (!box) return;
-  const asigs = APP.sesion.asignaciones || [];
-  if (!asigs.length) {
+  const asigsRaw = APP.sesion.asignaciones || [];
+  if (!asigsRaw.length) {
     box.innerHTML = `<small style="color:var(--muted)">No tiene cursos asignados.</small>`;
     return;
   }
 
-  if (forzar || !window.DOC_TODAS_TAREAS_CACHE) {
-    box.innerHTML = `<small style="color:var(--muted)">⏳ Cargando ${asigs.length} curso(s) en paralelo...</small>`;
-    const promesas = asigs.map((a, i) => {
-      const q = `action=getDatosCursoDocente&grado=${encodeURIComponent(a.Grado_Curso)}&seccion=${encodeURIComponent(a.Seccion)}&turno=${encodeURIComponent(a.Turno)}&materia=${encodeURIComponent(a.Materia)}&ci_docente=${encodeURIComponent(APP.sesion.usuario.ci)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
-      return fetch(`${APP.escuela.urlScript}?${q}`)
-        .then(r => r.json())
-        .then(d => ({ idxCurso: i, asig: a, d }))
-        .catch(() => null);
-    });
+  if (DOC_CTX.cargandoTodasTareas) return;
 
-    const resultados = await Promise.all(promesas);
-    const lista = [];
-    resultados.forEach(res => {
-      if (!res || !res.d) return;
-      const { idxCurso, asig, d } = res;
-      (d.tareas || []).forEach(t => {
-        const ents = (d.entregas || []).filter(e => String(e.ID_Tarea).trim() === String(t.ID_Tarea).trim());
-        const pend = ents.filter(e => String(e.Estado_Revision || "").toUpperCase() === "PENDIENTE_REVISION").length;
-        lista.push({
-          idxCurso,
-          asig,
-          tarea: t,
-          cantEntregas: ents.length,
-          totalAlumnos: (d.alumnos || []).length,
-          porRevisar: pend
+  if (forzar || !window.DOC_TODAS_TAREAS_CACHE) {
+    DOC_CTX.cargandoTodasTareas = true;
+    const mapaAsigs = new Map();
+    asigsRaw.forEach((a, i) => {
+      const clave = [a.Grado_Curso, a.Seccion, a.Turno, a.Materia].map(x => String(x || "").trim().toUpperCase()).join("|");
+      if (!mapaAsigs.has(clave)) mapaAsigs.set(clave, { idxCurso: i, asig: a });
+    });
+    const asigsUnicas = Array.from(mapaAsigs.values());
+
+    box.innerHTML = `<small style="color:var(--muted)">⏳ Cargando ${asigsUnicas.length} curso(s) en paralelo...</small>`;
+    try {
+      const promesas = asigsUnicas.map(({ idxCurso, asig }) => {
+        const q = `action=getDatosCursoDocente&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&ci_docente=${encodeURIComponent(APP.sesion.usuario.ci)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
+        return fetch(`${APP.escuela.urlScript}?${q}`)
+          .then(r => r.json())
+          .then(d => ({ idxCurso, asig, d }))
+          .catch(() => null);
+      });
+
+      const resultados = await Promise.all(promesas);
+      const mapaTareas = new Map();
+      resultados.forEach(res => {
+        if (!res || !res.d) return;
+        const { idxCurso, asig, d } = res;
+        (d.tareas || []).forEach(t => {
+          const idTar = String(t.ID_Tarea || "").trim();
+          const claveTar = [asig.Grado_Curso, asig.Seccion, asig.Turno, asig.Materia, idTar].map(x => String(x || "").trim().toUpperCase()).join("|");
+          if (mapaTareas.has(claveTar)) return;
+
+          const ents = (d.entregas || []).filter(e => String(e.ID_Tarea).trim() === idTar);
+          const pend = ents.filter(e => String(e.Estado_Revision || "").toUpperCase() === "PENDIENTE_REVISION").length;
+          mapaTareas.set(claveTar, {
+            idxCurso,
+            asig,
+            tarea: t,
+            cantEntregas: ents.length,
+            totalAlumnos: (d.alumnos || []).length,
+            porRevisar: pend
+          });
         });
       });
-    });
-    window.DOC_TODAS_TAREAS_CACHE = lista;
+      window.DOC_TODAS_TAREAS_CACHE = Array.from(mapaTareas.values());
+    } finally {
+      DOC_CTX.cargandoTodasTareas = false;
+    }
   }
 
   const items = window.DOC_TODAS_TAREAS_CACHE || [];
@@ -1631,7 +1650,6 @@ async function docAbrirModalVolcarOficial(origen) {
   const claveBuscada = norm(tituloBuscar);
 
   const slots = data.slots || [];
-  // Detecta si el título del examen/tarea ya existe en la columna (en label o en fila 3/instrumento)
   const slotMismoExamen = claveBuscada
     ? slots.find(s => {
         const textoCol = norm([s.label, s.titulo, s.instrumento, s.subtitulo].filter(Boolean).join(" "));
@@ -1640,7 +1658,6 @@ async function docAbrirModalVolcarOficial(origen) {
     : null;
 
   const esBloqueado = s => {
-    // Si es la columna de ESTE MISMO examen, NO la bloqueamos
     if (slotMismoExamen && String(s.col) === String(slotMismoExamen.col)) return false;
     return Boolean(s.bloqueada || Number(s.cargados || 0) > 0);
   };
@@ -1764,7 +1781,8 @@ async function docConfirmarVolcarOficial(origen) {
   const res = await apiPostEscuela({
     action: "volcarNotasAOficial",
     grado: asig.Grado_Curso, seccion: asig.Seccion, turno: asig.Turno,
-    materia: asig.Materia, etapa, col_destino, max_pt, notas_por_ci
+    materia: asig.Materia, etapa, col_destino, max_pt, notas_por_ci,
+    instrumento: instrumentoFila3, motivo
   });
 
   if (res.status === "ok") {
