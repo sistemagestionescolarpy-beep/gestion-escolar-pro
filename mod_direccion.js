@@ -1,6 +1,7 @@
 /**
  * mod_direccion.js — Portal Educativo 360 (v3.2)
  * Incluye:
+ * - Punto de entrada iniciarModuloDireccion() compatible con saas_core.js
  * - Selector desplegable dinámico de Grado o Curso por ciclo y rangoGrados
  * - Vinculación de planillas oficiales (con persistencia local + backend)
  * - Padrón general de estudiantes y docentes con respaldo seguro
@@ -103,25 +104,106 @@ function obtenerEstadoDireccion360() {
   return window.DIR_STATE;
 }
 
+function resolverContenedorDireccion360(container) {
+  if (container && container.nodeType === 1) return container;
+  return document.getElementById("appContent") || document.body;
+}
+
+function pintarMenuDireccion360(tabActiva) {
+  const sidebar = document.getElementById("sidebar");
+  const mobileNav = document.getElementById("mobileNav");
+  const items = [
+    { id: "panel", icon: "📊", label: "Panel general", sub: "Vista integral" },
+    { id: "cursos", icon: "📑", label: "Cursos y planillas", sub: "Vincular Google Sheets" },
+    { id: "docentes", icon: "👩‍🏫", label: "Docentes", sub: "Plantel y cátedras" },
+    { id: "alumnos", icon: "👥", label: "Alumnos", sub: "Padrón / exportar" }
+  ];
+
+  if (sidebar) {
+    sidebar.innerHTML =
+      `<div class="menu-label">Menú Dirección</div>` +
+      items
+        .map(
+          it => `
+        <button type="button" class="menu-btn ${it.id === tabActiva ? "active" : ""}" onclick="navegarDireccion360('${it.id}')">
+          <span class="ic">${it.icon}</span>
+          <span><b>${it.label}</b><br><small style="color:var(--muted);font-weight:500">${it.sub}</small></span>
+        </button>`
+        )
+        .join("");
+  }
+
+  if (mobileNav) {
+    mobileNav.innerHTML = items
+      .slice(0, 4)
+      .map(
+        it => `
+      <button type="button" class="mnav ${it.id === tabActiva ? "active" : ""}" onclick="navegarDireccion360('${it.id}')">
+        <i>${it.icon}</i><span>${it.label}</span>
+      </button>`
+      )
+      .concat(
+        `<button type="button" class="mnav" onclick="if(typeof logout==='function')logout()"><i >🚪</i><span>Salir</span></button>`
+      )
+      .join("");
+  }
+}
+
+function navegarDireccion360(tabName) {
+  const cont = resolverContenedorDireccion360(null);
+  renderDireccion(cont, tabName);
+}
+
 function renderDireccion(container, tabName) {
   const st = obtenerEstadoDireccion360();
   if (tabName) st.tab = tabName;
+  const target = resolverContenedorDireccion360(container);
+  pintarMenuDireccion360(st.tab);
 
   if (st.tab === "cursos" || st.tab === "planillas") {
-    renderCursosYPlanillas360(container);
+    renderCursosYPlanillas360(target);
     return;
   }
   if (st.tab === "alumnos") {
-    renderAlumnosDireccion360(container);
+    renderAlumnosDireccion360(target);
     return;
   }
   if (st.tab === "docentes") {
-    renderDocentesDireccion360(container);
+    renderDocentesDireccion360(target);
     return;
   }
 
-  renderPanelDireccion360(container);
+  renderPanelDireccion360(target);
 }
+
+function iniciarModuloDireccion(sesionOrEscuela, tabInicial) {
+  const st = obtenerEstadoDireccion360();
+  if (sesionOrEscuela && typeof sesionOrEscuela === "object") {
+    if (sesionOrEscuela.escuela && typeof sesionOrEscuela.escuela === "object") {
+      window.ESC_ACTUAL = Object.assign({}, window.ESC_ACTUAL || {}, sesionOrEscuela.escuela);
+    }
+    if (Array.isArray(sesionOrEscuela.docentes)) st.docentes = sesionOrEscuela.docentes;
+    if (Array.isArray(sesionOrEscuela.alumnos)) st.alumnos = sesionOrEscuela.alumnos;
+    window.SESION_DIRECCION = sesionOrEscuela;
+  }
+
+  const loading = document.getElementById("screen-loading");
+  const login = document.getElementById("screen-login");
+  const app = document.getElementById("screen-app");
+  if (loading) loading.style.display = "none";
+  if (login) login.style.display = "none";
+  if (app) app.style.display = "block";
+
+  const chip = document.getElementById("userChip");
+  if (chip) chip.textContent = "Dirección";
+
+  renderDireccion(resolverContenedorDireccion360(null), tabInicial || st.tab || "panel");
+  return true;
+}
+
+window.iniciarModuloDireccion = iniciarModuloDireccion;
+window.renderDireccion = renderDireccion;
+window.navegarDireccion360 = navegarDireccion360;
 
 function renderPanelDireccion360(container) {
   const st = obtenerEstadoDireccion360();
@@ -137,8 +219,8 @@ function renderPanelDireccion360(container) {
       <div class="card-title">🏫 Panel General de Dirección</div>
       <div class="card-sub">Vincule las planillas oficiales por ciclo, grado y turno para habilitar el padrón y las cátedras.</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <button class="btn btn-primary" onclick="renderDireccion(document.getElementById('appContent'),'cursos')">📑 Ir a Cursos y planillas</button>
-        <button class="btn btn-ghost" onclick="renderDireccion(document.getElementById('appContent'),'alumnos')">👥 Ver Alumnos</button>
+        <button class="btn btn-primary" onclick="navegarDireccion360('cursos')">📑 Ir a Cursos y planillas</button>
+        <button class="btn btn-ghost" onclick="navegarDireccion360('alumnos')">👥 Ver Alumnos</button>
       </div>
     </div>
   `;
