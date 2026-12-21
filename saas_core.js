@@ -206,7 +206,7 @@ async function loginRol(rol) {
       return;
     }
 
-    if (rol === "ADMIN" && String(data.usuario.rol).toUpperCase() !== "ADMIN") {
+    if (rol === "ADMIN" && String((data.usuario && data.usuario.rol) || "").toUpperCase() !== "ADMIN") {
       toast("🔒 Su usuario no tiene permisos de Dirección.");
       mostrarPantalla("screen-login");
       return;
@@ -409,12 +409,19 @@ function crearBotonMenuFlotante() {
 }
 
 async function apiPostEscuela(payload) {
-  payload.token = APP.escuela.token || "";
+  payload.token = (APP.escuela && APP.escuela.token) || "";
   const res = await fetch(APP.escuela.urlScript, {
     method: "POST",
+    redirect: "follow",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify(payload)
   });
-  return await res.json();
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    return { status: "error", mensaje: "Respuesta no JSON del servidor: " + text.slice(0, 140) };
+  }
 }
 
 function toast(msg) {
