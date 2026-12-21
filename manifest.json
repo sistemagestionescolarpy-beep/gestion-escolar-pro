@@ -1,0 +1,8 @@
+{
+  "name": "Portal Educativo 360",
+  "short_name": "Portal 360",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0F2A54",
+  "theme_color": "#0F2A54"
+}
