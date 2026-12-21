@@ -8,6 +8,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <title>Portal Educativo 360 — Gestión Escolar Digital</title>
+<link rel="icon" href="data:,">
 <link rel="manifest" href="manifest.json">
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700&display=swap');
@@ -157,10 +158,11 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
     <div style="font-size:38px;margin-bottom:10px">🏫</div>
     <h2 style="color:var(--navy);font-size:18px">Conectando con la plataforma educativa...</h2>
     <p style="font-size:12.5px;color:var(--muted);margin-top:6px">Verificando institución y credenciales</p>
+    <p id="loadingFallbackMsg" style="display:none;font-size:12px;color:#B45309;margin-top:12px"></p>
   </div>
 </div>
 
-<!-- LLAVE DE ACCESO PRIVADA POR INSTITUCIÓN (SIN LISTADO PÚBLICO) -->
+<!-- LLAVE DE ACCESO PRIVADA POR INSTITUCIÓN -->
 <div id="screen-selector" class="pt-wrap" style="display:none">
   <div class="pt-card">
     <div style="width:68px;height:68px;border-radius:20px;background:#EFF6FF;color:var(--navy);display:flex;align-items:center;justify-content:center;font-size:34px;margin:0 auto 10px;border:1px solid #BFDBFE">🔑</div>
@@ -171,7 +173,7 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
       Ingrese el <b>Código / Llave de su Institución</b> (o abra el enlace directo enviado por la dirección de su escuela):
     </p>
     <div class="pt-form" style="text-align:center">
-      <input id="inputCodigoEscuela" class="input" placeholder="Ej: ESC_0001" style="text-transform:uppercase;text-align:center;font-weight:800;letter-spacing:1.5px;font-size:16px;margin-bottom:10px" onkeypress="if(event.key==='Enter') ingresarPorCodigoEscuela()">
+      <input id="inputCodigoEscuela" class="input" placeholder="Ej: ESC_001" style="text-transform:uppercase;text-align:center;font-weight:800;letter-spacing:1.5px;font-size:16px;margin-bottom:10px" onkeypress="if(event.key==='Enter') ingresarPorCodigoEscuela()">
       <button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px;font-size:14.5px" onclick="ingresarPorCodigoEscuela()">Ingresar al Portal Institucional →</button>
     </div>
     <p style="font-size:11.5px;color:var(--muted);margin-top:12px">
@@ -265,7 +267,7 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
 
     <div class="pt-foot">
       <b id="footNombreEscuela">Portal Educativo 360</b> · uso oficial institucional<br>
-      Funciona en celular y computadora · <span class="pt-ver">SaaS Multiescuela v3.1</span>
+      Funciona en celular y computadora · <span class="pt-ver">SaaS Multiescuela v3.2</span>
     </div>
   </div>
 </div>
@@ -284,4 +286,37 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
       <span class="chip" id="userChip">Usuario</span>
       <button type="button" class="btn notif-toggle-btn" style="background:rgba(255,255,255,0.18);color:white;border:1px solid rgba(255,255,255,0.3);padding:7px 12px;border-radius:999px;font-size:12px" onclick="notifAlternarSonido()" title="Activar o silenciar tono de avisos">🔔 Tono ON</button>
       <button class="btn" style="background:white;color:var(--navy);padding:7px 12px;border-radius:999px;font-size:12px" onclick="recargarDatosApp()">🔄 Actualizar</button>
-      <button class="btn" style="background:white;color:var(--navy);padding:7px 12px;border-radius:999px;font-size:12px" onclick="logout
+      <button class="btn" style="background:white;color:var(--navy);padding:7px 12px;border-radius:999px;font-size:12px" onclick="logout()">Salir</button>
+    </div>
+  </div>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content" id="appContent"></main>
+  </div>
+  <div class="mobile-nav" id="mobileNav"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="modal-bg" id="modalBg" onclick="if(event.target===this) closeModal()"><div class="modal" id="modalBox"></div></div>
+
+<script src="notificaciones_360.js?v=3.2"></script>
+<script src="saas_core.js?v=3.2"></script>
+<script src="mod_direccion.js?v=3.2"></script>
+<script src="mod_docente.js?v=3.2"></script>
+<script src="mod_familia.js?v=3.2"></script>
+<script>
+// Salvavidas visual: si pasados 10s sigue en screen-loading, pasa a la llave institucional
+setTimeout(function () {
+  var loading = document.getElementById("screen-loading");
+  var selector = document.getElementById("screen-selector");
+  var login = document.getElementById("screen-login");
+  if (loading && loading.style.display !== "none" && selector && login &&
+      login.style.display === "none") {
+    loading.style.display = "none";
+    selector.style.display = "flex";
+  }
+}, 10000);
+</script>
+</body>
+</html>
