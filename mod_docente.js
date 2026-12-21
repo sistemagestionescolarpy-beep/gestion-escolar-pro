@@ -3,8 +3,9 @@
  * Incluye:
  * - Selector de etapa del año lectivo (1.ª Etapa E1 / 2.ª Etapa E2)
  * - Panel principal con TODAS las tareas y exámenes del docente (carga en paralelo)
- * - Bloqueo automático (disabled) de columnas que ya tienen puntajes guardados
- *   al guardar en Planilla Oficial MEC (ACT/PROY)
+ * - Detección automática del mismo examen/tarea al guardar en Planilla Oficial MEC
+ *   (evita guardar el mismo examen en una columna distinta si se guarda por separado)
+ * - Bloqueo automático (disabled) de las demás columnas que ya tienen puntajes guardados
  * - Lista de cotejo (10 indicadores):
  *   - Pegar indicadores en bloque desde Excel / Google Sheets (uno por línea)
  *   - Creación + recarga automática + respaldo en memoria + grilla I1..I10
@@ -1589,18 +1590,32 @@ function docImprimirTareaPDF(idTar) {
 }
 
 /* ============================================================================
- * VOLCADO DIRECTO A PLANILLA OFICIAL DEL MEC + BLOQUEO + AUDITORÍA DIRECCIÓN
+ * VOLCADO DIRECTO A PLANILLA OFICIAL DEL MEC + RECONOCIMIENTO DE MISMA TAREA
  * ========================================================================== */
 
 async function docAbrirModalVolcarOficial(origen) {
   const asig = DOC_CTX.asig;
   const etapa = docGetEtapaActiva_();
+  let tituloBuscar = "";
 
   if (origen === "RAPIDA") {
     const cargados = Array.from(document.querySelectorAll(".nr-inp-pt")).filter(inp => !inp.disabled && inp.value !== "").length;
     if (cargados === 0) {
       return toast("⚠️ Escriba al menos un puntaje antes de guardar en la planilla.");
     }
+    tituloBuscar = (document.getElementById("nrInstrumento")?.value || "").trim();
+  } else if (origen === "TAREA") {
+    const idTar = String(document.getElementById("selTarSeg")?.value || "").trim();
+    const tar = (DOC_CTX.curso.tareas || []).find(t => String(t.ID_Tarea).trim() === idTar);
+    tituloBuscar = String(tar?.Titulo || "").trim();
+  } else if (origen === "COTEJO") {
+    const idEv = String(document.getElementById("selCotejoActivo")?.value || "").trim();
+    const ev = (DOC_CTX.curso.evaluaciones || []).find(x => String(x.ID_Eval).trim() === idEv);
+    tituloBuscar = String(ev?.Titulo_Actividad || "").trim();
+  } else if (origen === "EVAL") {
+    const idEv = String(document.getElementById("selEval")?.value || "").trim();
+    const ev = (DOC_CTX.curso.evaluaciones || []).find(x => String(x.ID_Eval).trim() === idEv);
+    tituloBuscar = String(ev?.Titulo_Actividad || "").trim();
   }
 
   toast("⏳ Leyendo columnas de la planilla oficial del MEC...");
@@ -1612,23 +1627,45 @@ async function docAbrirModalVolcarOficial(origen) {
     return toast("⚠️ " + (data.mensaje || "Planilla oficial no vinculada."));
   }
 
+  const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const claveBuscada = norm(tituloBuscar);
+
   const slots = data.slots || [];
-  const esBloqueado = s => Boolean(s.bloqueada || Number(s.cargados || 0) > 0);
+  // Detecta si el título del examen/tarea ya existe en la columna (en label o en fila 3/instrumento)
+  const slotMismoExamen = claveBuscada
+    ? slots.find(s => {
+        const textoCol = norm([s.label, s.titulo, s.instrumento, s.subtitulo].filter(Boolean).join(" "));
+        return textoCol && textoCol.includes(claveBuscada);
+      })
+    : null;
+
+  const esBloqueado = s => {
+    // Si es la columna de ESTE MISMO examen, NO la bloqueamos
+    if (slotMismoExamen && String(s.col) === String(slotMismoExamen.col)) return false;
+    return Boolean(s.bloqueada || Number(s.cargados || 0) > 0);
+  };
+
   const libres = slots.filter(s => !esBloqueado(s));
   const colDef = DOC_CTX.colActualRapida ? String(DOC_CTX.colActualRapida.col) : "";
-  const preseleccion = libres.find(s => String(s.col) === colDef) || libres[0] || null;
+  const preseleccion = slotMismoExamen || libres.find(s => String(s.col) === colDef) || libres[0] || null;
 
   openModal(`
     <h3 style="color:var(--navy);margin-bottom:6px">📤 Guardar directamente en Planilla Oficial MEC</h3>
-    <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">
-      Hoja detectada: <b>${data.hoja}</b> · Etapa: <b>${etapa}</b> · Las columnas que ya tienen puntajes guardados aparecen <b>🔒 deshabilitadas</b> para proteger los datos existentes.
+    <p style="font-size:12.5px;color:var(--muted);margin-bottom:10px">
+      Hoja detectada: <b>${data.hoja}</b> · Etapa: <b>${etapa}</b> · Las demás columnas que ya tienen puntajes aparecen <b>🔒 deshabilitadas</b> para proteger los datos existentes.
     </p>
-    <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">Seleccione la casilla de destino disponible (ACT o PROY):</label>
+    ${slotMismoExamen ? `
+      <div style="background:#EFF6FF;border:1px solid #93C5FD;color:#1E3A8A;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:10px">
+        🔄 <b>Mismo examen detectado:</b> ya estaba guardado en <b>${docEsc_(slotMismoExamen.label)}</b>. Se preseleccionó esa misma columna para no duplicar en otra.
+      </div>
+    ` : ""}
+    <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">Seleccione la casilla de destino (ACT o PROY):</label>
     <select id="selSlotOficial" class="select" style="margin-bottom:10px" ${!preseleccion ? "disabled" : ""}>
       ${slots.map(s => {
         const bloq = esBloqueado(s);
+        const esEsta = slotMismoExamen && String(s.col) === String(slotMismoExamen.col);
         const selAttr = preseleccion && String(s.col) === String(preseleccion.col) ? "selected" : "";
-        return `<option value="${s.col}" data-label="${docEsc_(s.label)}" ${bloq ? "disabled" : ""} ${selAttr}>${s.label} — Máx actual: ${s.maxPt} pts (${s.cargados} notas)</option>`;
+        return `<option value="${s.col}" data-label="${docEsc_(s.label)}" ${bloq ? "disabled" : ""} ${selAttr}>${esEsta ? "🔄 " : ""}${s.label} — Máx actual: ${s.maxPt} pts (${s.cargados} notas)${esEsta ? " [Misma tarea]" : ""}</option>`;
       }).join("")}
     </select>
     ${!preseleccion ? `<div class="mini-alert" style="margin-bottom:12px">🔒 Todas las columnas detectadas ya tienen puntajes guardados en <b>${data.hoja}</b>.</div>` : ""}
