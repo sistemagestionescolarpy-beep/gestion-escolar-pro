@@ -15,6 +15,7 @@
  *   - Transcripción automática del instrumento en la FILA 3 de cada ACT/PROY
  *   - Auditoría automática de cambios (anterior -> nuevo) en LOG_CAMBIOS_NOTAS
  * - Constructor visual de exámenes/tareas (6 tipos de ítems, sin opción A premarcada)
+ *   + Material de lectura y Enlace de apoyo (YouTube / Drive / web)
  * - Editar, eliminar e imprimir en PDF tareas (cuaderno e interactivas)
  * - Seguimiento detallado por alumno (ver examen resuelto ítem por ítem)
  * - Revisión y ajuste manual de puntaje en Respuestas Breves, Cuaderno y Selección Única
@@ -251,6 +252,7 @@ function renderVistaDocente(sec) {
                   <div style="font-size:12px;color:var(--muted);margin-top:3px">
                     Turno: ${t.Turno_Destino} · Puntaje total: <b>${t.Total_Puntos} pts</b> ${cantItems ? `· ${cantItems} ítems` : ""}
                   </div>
+                  ${cfg.materialEnlace ? `<div style="font-size:11.5px;margin-top:3px"><a href="${docEsc_(cfg.materialEnlace)}" target="_blank" rel="noopener">🔗 Enlace de apoyo ↗</a></div>` : ""}
                   <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
                     <span class="pill pill-blue">📊 ${entsTar.length} / ${alumnos.length} entregados</span>
                     ${pendRev > 0 ? `<span class="pill pill-amber">✍️ ${pendRev} por calificar respuesta breve</span>` : ""}
@@ -1079,6 +1081,7 @@ function docAbrirBuilderInteractiva() {
     turno: DOC_CTX.asig.Turno || "Mañana",
     vence: hoy,
     materialTexto: "",
+    materialEnlace: "",
     items: []
   };
   docRenderBuilderModal();
@@ -1148,6 +1151,9 @@ function docRenderBuilderModal() {
     <div style="background:#F8FBFF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;margin-bottom:10px">
       <b style="font-size:12px;color:#12336B">📖 Material de lectura o consigna general (opcional)</b>
       <textarea class="textarea" rows="2" oninput="DOC_CTX.builder.materialTexto=this.value" placeholder="Pegue aquí el texto base o indicaciones generales..." style="min-height:56px;margin-top:6px">${docEsc_(b.materialTexto)}</textarea>
+
+      <label style="display:block;font-size:11.5px;font-weight:700;color:#12336B;margin-top:8px">🔗 Enlace de apoyo (YouTube, Google Drive o sitio web — opcional)</label>
+      <input type="url" class="input" value="${docEsc_(b.materialEnlace || "")}" oninput="DOC_CTX.builder.materialEnlace=this.value" placeholder="https://www.youtube.com/watch?v=... o enlace de Drive" style="margin-top:4px;background:#fff">
     </div>
 
     <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;margin-bottom:10px">
@@ -1301,7 +1307,11 @@ async function docPublicarBuilderInteractiva() {
     materia: asig.Materia,
     titulo: b.titulo.trim(),
     tipo_tarea: "INTERACTIVA",
-    consigna_preguntas: { materialTexto: b.materialTexto.trim(), preguntas },
+    consigna_preguntas: {
+      materialTexto: b.materialTexto.trim(),
+      materialEnlace: (b.materialEnlace || "").trim(),
+      preguntas
+    },
     total_puntos: totalPts,
     ci_docente: APP.sesion.usuario.ci
   });
@@ -1372,6 +1382,7 @@ function docAbrirEditarTarea(idTar) {
       turno: String(tar.Turno_Destino || DOC_CTX.asig.Turno || "Mañana"),
       vence: String(tar.Fecha_Vencimiento || "").slice(0, 10),
       materialTexto: String(cfg.materialTexto || ""),
+      materialEnlace: String(cfg.materialEnlace || ""),
       items: Array.isArray(cfg.preguntas) ? JSON.parse(JSON.stringify(cfg.preguntas)) : []
     };
     docRenderBuilderModal();
@@ -1467,6 +1478,9 @@ function docImprimirTareaPDF(idTar) {
   if (tar.Tipo_Tarea === "INTERACTIVA") {
     if (cfg.materialTexto) {
       cuerpoHTML += `<div class="material"><b>Material de lectura / Indicaciones:</b><br>${docEsc_(cfg.materialTexto).replace(/\n/g, "<br>")}</div>`;
+    }
+    if (cfg.materialEnlace) {
+      cuerpoHTML += `<div class="material"><b>Enlace de apoyo:</b> ${docEsc_(cfg.materialEnlace)}</div>`;
     }
     const pregs = Array.isArray(cfg.preguntas) ? cfg.preguntas : [];
     cuerpoHTML += pregs.map((p, idx) => {
@@ -2135,12 +2149,16 @@ function docAbrirWsp(tel, nombre) {
 }
 
 async function docEnviarMsg() {
+  const ciAl = document.getElementById("msgAl").value;
   const texto = document.getElementById("msgTxt").value.trim();
   if (!texto) return;
+  const al = (DOC_CTX.curso.alumnos || []).find(a => String(a.CI_Alumno) === String(ciAl));
+  const destCi = (al && al.CI_Encargado) ? String(al.CI_Encargado).replace(/\D/g, "") : "";
   await apiPostEscuela({
-    action: "enviarMensaje", ci_alumno: document.getElementById("msgAl").value,
+    action: "enviarMensaje", ci_alumno: ciAl, destinatario_ci: destCi,
     remitente_rol: "DOCENTE", remitente_nombre: APP.sesion.usuario.nombre, texto
   });
+  document.getElementById("msgTxt").value = "";
   toast("📤 Mensaje enviado");
   recargarDatosApp();
 }
