@@ -7,6 +7,7 @@
 const API_MAESTRA_URL = "https://script.google.com/macros/s/AKfycbwiZgWfwVe1XDlxETayXG540qoCj7pyZSJjBnCjiiOd5BKi60cf_ttsrmgq7IvElfhI/exec";
 const LOGO_DEFAULT = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'><circle cx='40' cy='40' r='38' fill='%230F2A54'/><path d='M40 18L14 31l26 13 26-13-26-13zm-16 20v13c0 6.5 7.2 12 16 12s16-5.5 16-12V38l-16 8-16-8z' fill='%23ffffff'/></svg>";
 const AUTO_REFRESCO_MS = 60000;
+const TIMEOUT_MAESTRA_MS = 12000;
 
 window.APP = {
   escuela: null,
@@ -92,10 +93,17 @@ function ingresarPorCodigoEscuela() {
 
 async function cargarConfigEscuela(idEscuela) {
   mostrarPantalla("screen-loading");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MAESTRA_MS);
+
   try {
     const origen = encodeURIComponent(window.location.hostname);
-    const res = await fetch(`${API_MAESTRA_URL}?escuela=${encodeURIComponent(idEscuela)}&origin=${origen}`);
+    const res = await fetch(
+      `${API_MAESTRA_URL}?escuela=${encodeURIComponent(idEscuela)}&origin=${origen}`,
+      { signal: ctrl.signal, redirect: "follow" }
+    );
     const data = await res.json();
+    clearTimeout(timer);
 
     if (data.status === "bloqueado") {
       localStorage.setItem("saas_id_escuela", data.escuela.id);
@@ -120,7 +128,8 @@ async function cargarConfigEscuela(idEscuela) {
     toast("❌ " + (data.mensaje || "Código de institución no encontrado."));
     mostrarPantallaLlaveEscuela();
   } catch (e) {
-    toast("⚠️ Error de conexión con el servidor maestro.");
+    clearTimeout(timer);
+    toast("⚠️ Tiempo agotado o error con el servidor maestro.");
     mostrarPantallaLlaveEscuela();
   }
 }
@@ -198,7 +207,7 @@ async function loginRol(rol) {
 
   mostrarPantalla("screen-loading");
   try {
-    const res = await fetch(construirUrlLogin_(rol, ci, pin));
+    const res = await fetch(construirUrlLogin_(rol, ci, pin), { redirect: "follow" });
     const data = await res.json();
     if (data.status !== "ok") {
       toast("❌ " + (data.mensaje || "Credenciales incorrectas."));
@@ -299,7 +308,7 @@ async function recargarDatosApp(opciones = {}) {
     let data = null;
     if (APP.credenciales && APP.credenciales.ci && APP.credenciales.pin) {
       const url = construirUrlLogin_(APP.rol, APP.credenciales.ci, APP.credenciales.pin) + "&_t=" + Date.now();
-      const res = await fetch(url);
+      const res = await fetch(url, { redirect: "follow" });
       data = await res.json();
     }
 
