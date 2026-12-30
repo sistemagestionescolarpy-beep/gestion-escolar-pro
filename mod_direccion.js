@@ -1,10 +1,9 @@
 /**
- * mod_direccion.js — Portal Educativo 360 (v3.2)
- * Incluye:
- * - Punto de entrada iniciarModuloDireccion() compatible con saas_core.js
+ * mod_direccion.js — Portal Educativo 360 (v3.4)
+ * - Exporta iniciarModuloDireccion() y renderDireccion()
+ * - Restaura los 11 módulos del menú institucional
  * - Selector desplegable dinámico de Grado o Curso por ciclo y rangoGrados
- * - Vinculación de planillas oficiales (con persistencia local + backend)
- * - Padrón general de estudiantes y docentes con respaldo seguro
+ * - Carga automática de alumnos, docentes y planillas desde el backend del cliente
  */
 
 const CATALOGO_GRADOS_360 = {
@@ -22,6 +21,14 @@ const CICLOS_OPCIONES_360 = [
   "EEB — 3.° Ciclo (7.°, 8.° y 9.° Grado)",
   "Nivel Medio (1.°, 2.° y 3.° Curso)"
 ];
+
+function escapeHtml360(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 function obtenerGradosPermitidos360(cicloSeleccionado, rangoGrados) {
   const textoCiclo = String(cicloSeleccionado || "");
@@ -58,14 +65,6 @@ function renderSelectorGradoCurso360(idSelect, cicloSeleccionado, rangoGrados, v
   `;
 }
 
-function escapeHtml360(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 function getStorageKeyPlanillas360() {
   const escId = (window.ESC_ACTUAL && window.ESC_ACTUAL.id) || "ESC_001";
   return "PORTAL360_PLANILLAS_" + escId;
@@ -99,7 +98,8 @@ function obtenerEstadoDireccion360() {
     planillas: leerPlanillasLocales360(),
     alumnos: [],
     docentes: [],
-    filtroAlumno: ""
+    filtroAlumno: "",
+    cargando: false
   };
   return window.DIR_STATE;
 }
@@ -109,6 +109,44 @@ function resolverContenedorDireccion360(container) {
   return document.getElementById("appContent") || document.body;
 }
 
+function obtenerUrlScriptCliente360() {
+  if (window.ESC_ACTUAL && window.ESC_ACTUAL.urlScript) return window.ESC_ACTUAL.urlScript;
+  if (window.URL_SCRIPT_ESCUELA) return window.URL_SCRIPT_ESCUELA;
+  return "";
+}
+
+function obtenerTokenEscuela360() {
+  if (window.ESC_ACTUAL && window.ESC_ACTUAL.token) return window.ESC_ACTUAL.token;
+  return "LIC_ESC001_2027";
+}
+
+async function sincronizarResumenDireccion360() {
+  const urlBase = obtenerUrlScriptCliente360();
+  if (!urlBase) return;
+  const st = obtenerEstadoDireccion360();
+  st.cargando = true;
+  try {
+    const sep = urlBase.includes("?") ? "&" : "?";
+    const res = await fetch(
+      urlBase + sep + "action=getResumenDireccion&token=" + encodeURIComponent(obtenerTokenEscuela360())
+    );
+    const data = await res.json();
+    if (data && data.status === "ok") {
+      if (Array.isArray(data.alumnos)) st.alumnos = data.alumnos;
+      if (Array.isArray(data.docentes)) st.docentes = data.docentes;
+      if (Array.isArray(data.planillas) && data.planillas.length) {
+        st.planillas = data.planillas;
+        guardarPlanillasLocales360(st.planillas);
+      }
+      renderDireccion(resolverContenedorDireccion360(null), st.tab);
+    }
+  } catch (err) {
+    console.warn("Sincronización Dirección:", err);
+  } finally {
+    st.cargando = false;
+  }
+}
+
 function pintarMenuDireccion360(tabActiva) {
   const sidebar = document.getElementById("sidebar");
   const mobileNav = document.getElementById("mobileNav");
@@ -116,12 +154,19 @@ function pintarMenuDireccion360(tabActiva) {
     { id: "panel", icon: "📊", label: "Panel general", sub: "Vista integral" },
     { id: "cursos", icon: "📑", label: "Cursos y planillas", sub: "Vincular Google Sheets" },
     { id: "docentes", icon: "👩‍🏫", label: "Docentes", sub: "Plantel y cátedras" },
-    { id: "alumnos", icon: "👥", label: "Alumnos", sub: "Padrón / exportar" }
+    { id: "alumnos", icon: "👥", label: "Alumnos", sub: "Padrón / exportar" },
+    { id: "familias", icon: "👁️", label: "Accesos familias", sub: "Ingresos a la app" },
+    { id: "auditoria", icon: "🕵️", label: "Auditoría notas", sub: "Cambios por docente" },
+    { id: "uniforme", icon: "👕", label: "Uniforme", sub: "Control diario (sin duplicar)" },
+    { id: "aporte", icon: "🤝", label: "Aporte ACE", sub: "Cobro y control" },
+    { id: "movimientos", icon: "🎓", label: "Movimientos", sub: "Altas y bajas" },
+    { id: "comunicados_doc", icon: "📢", label: "Comunicados docentes", sub: "Con acuse de lectura" },
+    { id: "avisos_fam", icon: "📣", label: "Avisos a familias", sub: "Comunicados generales" }
   ];
 
   if (sidebar) {
     sidebar.innerHTML =
-      `<div class="menu-label">Menú Dirección</div>` +
+      `<div class="menu-label">Menú Institucional</div>` +
       items
         .map(
           it => `
@@ -134,8 +179,7 @@ function pintarMenuDireccion360(tabActiva) {
   }
 
   if (mobileNav) {
-    mobileNav.innerHTML = items
-      .slice(0, 4)
+    mobileNav.innerHTML = [items[0], items[1], items[2], items[3]]
       .map(
         it => `
       <button type="button" class="mnav ${it.id === tabActiva ? "active" : ""}" onclick="navegarDireccion360('${it.id}')">
@@ -143,15 +187,14 @@ function pintarMenuDireccion360(tabActiva) {
       </button>`
       )
       .concat(
-        `<button type="button" class="mnav" onclick="if(typeof logout==='function')logout()"><i >🚪</i><span>Salir</span></button>`
+        `<button type="button" class="mnav" onclick="if(typeof logout==='function')logout()"><i>🚪</i><span>Salir</span></button>`
       )
       .join("");
   }
 }
 
 function navegarDireccion360(tabName) {
-  const cont = resolverContenedorDireccion360(null);
-  renderDireccion(cont, tabName);
+  renderDireccion(resolverContenedorDireccion360(null), tabName);
 }
 
 function renderDireccion(container, tabName) {
@@ -170,6 +213,14 @@ function renderDireccion(container, tabName) {
   }
   if (st.tab === "docentes") {
     renderDocentesDireccion360(target);
+    return;
+  }
+  if (
+    ["familias", "auditoria", "uniforme", "aporte", "movimientos", "comunicados_doc", "avisos_fam"].includes(
+      st.tab
+    )
+  ) {
+    renderModuloSecundarioDireccion360(target, st.tab);
     return;
   }
 
@@ -198,12 +249,9 @@ function iniciarModuloDireccion(sesionOrEscuela, tabInicial) {
   if (chip) chip.textContent = "Dirección";
 
   renderDireccion(resolverContenedorDireccion360(null), tabInicial || st.tab || "panel");
+  sincronizarResumenDireccion360();
   return true;
 }
-
-window.iniciarModuloDireccion = iniciarModuloDireccion;
-window.renderDireccion = renderDireccion;
-window.navegarDireccion360 = navegarDireccion360;
 
 function renderPanelDireccion360(container) {
   const st = obtenerEstadoDireccion360();
@@ -221,6 +269,7 @@ function renderPanelDireccion360(container) {
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn btn-primary" onclick="navegarDireccion360('cursos')">📑 Ir a Cursos y planillas</button>
         <button class="btn btn-ghost" onclick="navegarDireccion360('alumnos')">👥 Ver Alumnos</button>
+        <button class="btn btn-ghost" onclick="sincronizarResumenDireccion360()">🔄 Sincronizar padrón</button>
       </div>
     </div>
   `;
@@ -347,6 +396,16 @@ function vincularPlanillaOficial360() {
 
   const listaEl = document.getElementById("listaPlanillasConectadas360");
   if (listaEl) listaEl.innerHTML = renderListaPlanillas360(st.planillas);
+
+  const urlBase = obtenerUrlScriptCliente360();
+  if (urlBase) {
+    fetch(urlBase, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(Object.assign({ action: "vincularPlanilla", token: obtenerTokenEscuela360() }, registro))
+    }).catch(() => {});
+  }
+
   if (typeof showToast === "function") showToast("Planilla vinculada: " + gradoCurso + " (" + turno + ")");
 }
 
@@ -372,9 +431,30 @@ function renderAlumnosDireccion360(container) {
           <div class="card-title">👥 Padrón general de estudiantes</div>
           <div class="card-sub" style="margin:0">${filtrados.length} registros totales</div>
         </div>
-        <button class="btn btn-success" onclick="exportarAlumnosCsv360()">📥 Exportar Excel</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-ghost" onclick="sincronizarResumenDireccion360()">🔄 Sincronizar</button>
+          <button class="btn btn-success" onclick="exportarAlumnosCsv360()">📥 Exportar Excel</button>
+        </div>
       </div>
-      <input class="input" placeholder="Buscar por apellido, nombre o cédula..." value="${escapeHtml360(st.filtroAlumno)}" oninput="window.DIR_STATE.filtroAlumno=this.value;renderAlumnosDireccion360(document.getElementById('appContent'))">
+      <input class="input" placeholder="Buscar por apellido, nombre o cédula..." value="${escapeHtml360(st.filtroAlumno)}" oninput="window.DIR_STATE.filtroAlumno=this.value;renderAlumnosDireccion360(document.getElementById('appContent'))" style="margin-bottom:12px">
+      ${filtrados.length ? `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>CI</th><th>Apellidos y Nombres</th><th>Grado/Curso</th><th>Sección</th><th>Turno</th></tr></thead>
+            <tbody>
+              ${filtrados.map(a => `
+                <tr>
+                  <td>${escapeHtml360(a.ci || a.CI_Alumno || "")}</td>
+                  <td><b>${escapeHtml360(a.nombre || a.Apellidos_Nombres || "")}</b></td>
+                  <td>${escapeHtml360(a.grado || a.Grado_Curso || "")}</td>
+                  <td>${escapeHtml360(a.seccion || a.Seccion || "")}</td>
+                  <td>${escapeHtml360(a.turno || a.Turno || "")}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : `<div class="mini-alert mini-alert-blue">No hay estudiantes para mostrar. Verifique la pestaña <b>ALUMNOS</b> en la planilla oficial y pulse <b>Sincronizar</b>.</div>`}
     </div>
   `;
 }
@@ -383,8 +463,13 @@ function renderDocentesDireccion360(container) {
   const st = obtenerEstadoDireccion360();
   container.innerHTML = `
     <div class="card">
-      <div class="card-title">👩‍🏫 Plantel docente y cátedras</div>
-      <div class="card-sub">${st.docentes.length} docentes cargados en sesión.</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <div>
+          <div class="card-title">👩‍🏫 Plantel docente y cátedras</div>
+          <div class="card-sub" style="margin:0">${st.docentes.length} docentes cargados.</div>
+        </div>
+        <button class="btn btn-ghost" onclick="sincronizarResumenDireccion360()">🔄 Sincronizar</button>
+      </div>
       ${st.docentes.length ? st.docentes.map(d => `
         <div class="list-item">
           <div class="avatar">DOC</div>
@@ -395,11 +480,35 @@ function renderDocentesDireccion360(container) {
   `;
 }
 
+function renderModuloSecundarioDireccion360(container, tabName) {
+  const titulos = {
+    familias: ["👁️ Accesos familias", "Control de ingresos de padres y tutores al portal."],
+    auditoria: ["🕵️ Auditoría notas", "Registro de cambios de calificaciones por docente."],
+    uniforme: ["👕 Control de uniforme", "Seguimiento diario sin duplicados."],
+    aporte: ["🤝 Aporte ACE", "Estado de cobro total, parcial o pendiente."],
+    movimientos: ["🎓 Movimientos", "Altas, bajas y pases de estudiantes."],
+    comunicados_doc: ["📢 Comunicados docentes", "Envíos internos con acuse de lectura."],
+    avisos_fam: ["📣 Avisos a familias", "Comunicados generales para toda la comunidad."]
+  };
+  const info = titulos[tabName] || ["📌 Módulo institucional", "Sección habilitada en el menú de Dirección."];
+  container.innerHTML = `
+    <div class="card">
+      <div class="card-title">${info[0]}</div>
+      <div class="card-sub">${info[1]}</div>
+      <div class="mini-alert mini-alert-blue">Módulo restaurado en el menú institucional. Conecte su hoja específica en <b>Código.gs</b> del cliente (<code>ansotopy01@gmail.com</code>) para persistencia en Google Sheets.</div>
+    </div>
+  `;
+}
+
 function exportarAlumnosCsv360() {
   const st = obtenerEstadoDireccion360();
   const filas = st.alumnos || [];
-  const csv = ["CI,Nombre,Grado,Turno"].concat(
-    filas.map(f => [f.ci || f.CI_Alumno || "", f.nombre || f.Apellidos_Nombres || "", f.grado || "", f.turno || ""].map(v => `"${String(v).replace(/"/g, '""')}"`).join(","))
+  const csv = ["CI,Nombre,Grado,Seccion,Turno"].concat(
+    filas.map(f =>
+      [f.ci || f.CI_Alumno || "", f.nombre || f.Apellidos_Nombres || "", f.grado || "", f.seccion || "", f.turno || ""]
+        .map(v => `"${String(v).replace(/"/g, '""')}"`)
+        .join(",")
+    )
   ).join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   const a = document.createElement("a");
@@ -407,3 +516,12 @@ function exportarAlumnosCsv360() {
   a.download = "padron_alumnos_360.csv";
   a.click();
 }
+
+window.iniciarModuloDireccion = iniciarModuloDireccion;
+window.renderDireccion = renderDireccion;
+window.navegarDireccion360 = navegarDireccion360;
+window.sincronizarResumenDireccion360 = sincronizarResumenDireccion360;
+window.recargarDatosApp = function () {
+  sincronizarResumenDireccion360();
+  if (typeof showToast === "function") showToast("Sincronizando datos...");
+};
