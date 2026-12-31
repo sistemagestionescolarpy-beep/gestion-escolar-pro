@@ -8,7 +8,7 @@ const API_MAESTRA_URL = "https://script.google.com/macros/s/AKfycbwiZgWfwVe1XDlx
 const LOGO_DEFAULT = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'><circle cx='40' cy='40' r='38' fill='%230F2A54'/><path d='M40 18L14 31l26 13 26-13-26-13zm-16 20v13c0 6.5 7.2 12 16 12s16-5.5 16-12V38l-16 8-16-8z' fill='%23ffffff'/></svg>";
 const AUTO_REFRESCO_MS = 60000;
 const TIMEOUT_MAESTRA_MS = 12000;
-const TIMEOUT_LOGIN_MS = 18000;
+const TIMEOUT_LOGIN_MS = 25000;
 
 window.APP = {
   escuela: null,

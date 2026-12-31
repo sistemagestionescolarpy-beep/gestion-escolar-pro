@@ -21,6 +21,7 @@ window.FAM_EXAM = {
 
 function famResetCtx_() {
   window.FAM_EXAM = { respuestas: {}, reintentando: {} };
+  window._famCargandoBoletin = false;
 }
 
 function famIniciarReintento(idTar) {
@@ -45,6 +46,52 @@ function iniciarModuloFamilia(data, vistaInicial) {
   const activa = vistaInicial && items.some(x => x.id === vistaInicial) ? vistaInicial : "inicio";
   construirNavegacion(items, renderVistaFamilia, activa);
   renderVistaFamilia(activa);
+  // Cargar el Boletín Oficial MEC en segundo plano para que el login sea instantáneo
+  if (data && data.notasOficialesMEC && data.notasOficialesMEC.cargando) {
+    famCargarBoletinMEC_(false);
+  }
+}
+
+window._famCargandoBoletin = false;
+
+async function famCargarBoletinMEC_(forzar) {
+  if (window._famCargandoBoletin) return;
+  const s = window.APP && APP.sesion;
+  if (!s || !s.alumno || !APP.escuela || !APP.escuela.urlScript) return;
+  window._famCargandoBoletin = true;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 45000);
+  try {
+    const al = s.alumno;
+    const q = `action=getBoletinMEC&ci=${encodeURIComponent(al.CI_Alumno || "")}&grado=${encodeURIComponent(al.Grado_Curso || "")}&seccion=${encodeURIComponent(al.Seccion || "")}&turno=${encodeURIComponent(al.Turno || "")}&forzar=${forzar ? "1" : "0"}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
+    const res = await fetch(`${APP.escuela.urlScript}?${q}`, { signal: ctrl.signal, redirect: "follow" });
+    const data = await res.json();
+    clearTimeout(timer);
+    if (data && data.status === "ok" && data.notasOficialesMEC) {
+      APP.sesion.notasOficialesMEC = data.notasOficialesMEC;
+      const tabAct = document.querySelector(".menu-btn.active")?.dataset?.nav;
+      if (APP.rol === "ESTUDIANTE" || APP.rol === "ENCARGADO") {
+        if (tabAct === "notas" || tabAct === "inicio") renderVistaFamilia(tabAct);
+      }
+      if (forzar) toast("✅ Boletín actualizado desde la planilla");
+    } else if (forzar) {
+      toast("⚠️ " + ((data && data.mensaje) || "No se pudo leer la planilla oficial."));
+    }
+  } catch (e) {
+    clearTimeout(timer);
+    if (APP.sesion && APP.sesion.notasOficialesMEC && APP.sesion.notasOficialesMEC.cargando) {
+      APP.sesion.notasOficialesMEC = {
+        vinculado: false,
+        error: e && e.name === "AbortError" ? "Tiempo de espera agotado al leer la planilla oficial." : (e.message || String(e))
+      };
+      const tabAct = document.querySelector(".menu-btn.active")?.dataset?.nav;
+      if (tabAct === "notas") renderVistaFamilia("notas");
+    }
+    if (forzar) toast("⚠️ No se pudo actualizar el boletín en este momento.");
+  } finally {
+    window._famCargandoBoletin = false;
+  }
 }
 
 function famFormatearFecha_(f) {
@@ -429,7 +476,12 @@ function renderVistaFamilia(sec) {
 
     const valCelda = (v, def) => (v !== null && v !== undefined && String(v) !== "") ? famEsc_(v) : def;
 
-    const bloqueOficialMEC = (mec && mec.vinculado) ? `
+    const bloqueOficialMEC = (mec && mec.cargando) ? `
+      <div class="card" style="border-top:4px solid var(--navy)">
+        <div class="card-title">🏛️ Boletín Oficial — Planilla del MEC</div>
+        <p style="font-size:13px;color:var(--muted);margin:6px 0 0">⏳ Cargando calificaciones desde la planilla oficial del colegio...</p>
+      </div>
+    ` : (mec && mec.vinculado) ? `
       <div class="card" style="border-top:4px solid var(--navy)">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
           <div>
@@ -478,8 +530,9 @@ function renderVistaFamilia(sec) {
         ` : ""}
         ${!(mec.materias || []).length ? `
           <div style="margin-top:10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:10px;font-size:12px;color:#78350F">
-            ℹ️ No se detectaron filas de materias en <b>${famEsc_(mec.hojaUsada || "CONSULTA ALUMNOA")}</b>
+            ℹ️ No se detectaron filas de materias en <b>${famEsc_(mec.hojaUsada || "CONSULTA ALUMNO/A")}</b>
             ${mec.celdaCI ? ` (celda de búsqueda CI: <b>${famEsc_(mec.celdaCI)}</b>)` : ""}. Verifique que la hoja tenga el encabezado <b>MATERIA</b> y la cédula <b>${famEsc_(al.CI_Alumno)}</b> cargada en la planilla oficial.
+            ${mec.debugPreview ? `<pre style="margin-top:8px;padding:8px;background:#FFFFFF;border:1px solid #FDE68A;border-radius:6px;font-size:10.5px;overflow:auto;white-space:pre-wrap;color:#0F172A">${famEsc_(mec.debugPreview)}</pre>` : ""}
           </div>
         ` : ""}
       </div>
@@ -641,7 +694,8 @@ function renderVistaFamilia(sec) {
 }
 
 async function famActualizarPlanillaNotas() {
-  await recargarDatosApp();
+  toast("⏳ Actualizando notas desde la Planilla Oficial del MEC...");
+  await famCargarBoletinMEC_(true);
 }
 
 function famDescargarLibretaHTML_(htmlCompleto, nombreAl) {
