@@ -31,9 +31,9 @@ button{font-family:inherit}
 a{color:var(--blue);text-decoration:none}
 
 /* TOPBAR */
-.topbar{background:linear-gradient(135deg,var(--navy) 0%,var(--blue) 100%);color:white;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:40;box-shadow:0 4px 16px rgba(15,42,84,0.25)}
+.topbar{background:linear-gradient(135deg,var(--navy) 0%,var(--blue) 100%);color:white;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:40;box-shadow:0 4px 16px rgba(15,42,84,0.25);gap:10px;flex-wrap:wrap}
 .topbar .brand{display:flex;align-items:center;gap:12px}
-.logo{width:44px;height:44px;background:white;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 2px 8px rgba(0,0,0,0.15);overflow:hidden;padding:3px}
+.logo{width:44px;height:44px;background:white;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 2px 8px rgba(0,0,0,0.15);overflow:hidden;padding:3px;flex-shrink:0}
 .logo img{width:100%;height:100%;object-fit:contain}
 .brand h1{font-size:15px;line-height:1.1;font-weight:800}
 .brand p{font-size:11px;opacity:0.85;letter-spacing:0.4px}
@@ -91,6 +91,7 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
 .mini-alert{background:#FFFBEB;border:1px solid #FDE68A;padding:10px 12px;border-radius:10px;font-size:12px;margin:10px 0}
 .mini-alert-blue{background:#EFF6FF;border-color:#BFDBFE;color:#1E3A8A}
 .mini-alert-green{background:#ECFDF5;border-color:#A7F3D0;color:#065F46}
+.mini-alert-red{background:#FEF2F2;border-color:#FECACA;color:#991B1B}
 
 /* PORTADA ESTILO SAGRADO 360 DINÁMICA POR INSTITUCIÓN */
 .pt-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px;
@@ -136,15 +137,15 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
 .pt-ver{display:inline-block;margin-top:6px;background:#EFF6FF;color:var(--blue);border:1px solid #BFDBFE;
   border-radius:99px;padding:2px 9px;font-size:10px;font-weight:800}
 
-/* BARRA INFERIOR MÓVIL + BOTÓN FLOTANTE ARRASTRABLE */
+/* BARRA INFERIOR MÓVIL + BOTÓN FLOTANTE */
 .mobile-nav{position:fixed;bottom:0;left:0;right:0;background:white;border-top:1px solid var(--border);display:none;z-index:990;grid-template-columns:repeat(5,1fr);padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -4px 14px rgba(15,23,42,0.06)}
 .mnav{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;border:none;background:transparent;font-size:10px;font-weight:700;color:#64748B;cursor:pointer;min-height:50px;justify-content:center}
 .mnav.active{color:var(--blue)}
 .mnav i{font-size:19px;font-style:normal}
 .mnav span{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:9.5px}
 #menuFab{position:fixed;z-index:995;width:54px;height:54px;border-radius:50%;border:none;
-  background:var(--navy);color:white;font-size:22px;display:flex;align-items:center;justify-content:center;
-  box-shadow:0 8px 22px rgba(15,23,42,0.38);cursor:grab;touch-action:none;user-select:none;font-weight:800}
+  background:var(--navy);color:white;font-size:22px;display:none;align-items:center;justify-content:center;
+  box-shadow:0 8px 22px rgba(15,23,42,0.38);cursor:pointer;user-select:none;font-weight:800}
 .toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#0F172A;color:white;padding:11px 16px;border-radius:999px;font-size:13px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,0.22);display:none;z-index:1200;max-width:92%;text-align:center}
 .modal-bg{position:fixed;inset:0;background:rgba(15,23,42,0.55);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:16px;z-index:1100}
 .modal{background:white;border-radius:16px;max-width:660px;width:100%;max-height:92vh;overflow:auto;padding:18px;border:1px solid var(--border);box-shadow:0 20px 50px rgba(0,0,0,0.25)}
@@ -173,7 +174,7 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
       Ingrese el <b>Código / Llave de su Institución</b> (o abra el enlace directo enviado por la dirección de su escuela):
     </p>
     <div class="pt-form" style="text-align:center">
-      <input id="inputCodigoEscuela" class="input" placeholder="Ej: ESC_001" style="text-transform:uppercase;text-align:center;font-weight:800;letter-spacing:1.5px;font-size:16px;margin-bottom:10px" onkeypress="if(event.key==='Enter') ingresarPorCodigoEscuela()">
+      <input id="inputCodigoEscuela" class="input" placeholder="Ej: ESC_0001" style="text-transform:uppercase;text-align:center;font-weight:800;letter-spacing:1.5px;font-size:16px;margin-bottom:10px" onkeypress="if(event.key==='Enter') ingresarPorCodigoEscuela()">
       <button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px;font-size:14.5px" onclick="ingresarPorCodigoEscuela()">Ingresar al Portal Institucional →</button>
     </div>
     <p style="font-size:11.5px;color:var(--muted);margin-top:12px">
@@ -232,7 +233,7 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
     <div id="form-estudiante" class="pt-form" style="display:none">
       <div style="font-size:12.5px;color:#334155;margin-bottom:8px">Escribí tu <b>cédula</b> y tu <b>PIN de 4 dígitos</b>.</div>
       <input id="estCodigo" class="input" placeholder="Tu cédula sin puntos" style="margin:0 0 8px">
-      <input id="estPin" class="input" inputmode="numeric" maxlength="4" placeholder="PIN de 4 dígitos" style="margin:0 0 10px">
+      <input id="estPin" class="input" inputmode="numeric" maxlength="4" placeholder="PIN de 4 dígitos" style="margin:0 0 10px" onkeypress="if(event.key==='Enter')loginRol('ESTUDIANTE')">
       <button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px" onclick="loginRol('ESTUDIANTE')">Ingresar como estudiante →</button>
     </div>
 
@@ -240,7 +241,7 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
     <div id="form-padre" class="pt-form" style="display:none">
       <div style="font-size:12.5px;color:#334155;margin-bottom:8px">Entrá con la <b>cédula de tu hijo/a</b> (o tu cédula de encargado) y el <b>PIN</b>.</div>
       <input id="padreCiHijo" class="input" placeholder="Cédula sin puntos" inputmode="numeric" style="margin:0 0 8px">
-      <input id="padrePinHijo" class="input" placeholder="PIN de 4 dígitos" inputmode="numeric" maxlength="4" style="margin:0 0 10px">
+      <input id="padrePinHijo" class="input" placeholder="PIN de 4 dígitos" inputmode="numeric" maxlength="4" style="margin:0 0 10px" onkeypress="if(event.key==='Enter')loginRol('ENCARGADO')">
       <button class="btn btn-success" style="width:100%;justify-content:center;padding:13px" onclick="loginRol('ENCARGADO')">Ver el progreso de mi hijo/a →</button>
       <div style="font-size:11px;color:#64748B;margin-top:8px">Vas a ver asistencias, tareas, uniforme, aporte, calificaciones e informes. <b>Solo lectura + mensajes al docente.</b></div>
     </div>
@@ -249,7 +250,7 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
     <div id="form-docente" class="pt-form" style="display:none">
       <div style="font-size:12.5px;color:#334155;margin-bottom:8px">Entrá con tu <b>Cédula de Identidad</b> (o correo) y tu <b>PIN</b>.</div>
       <input id="docCi" class="input" placeholder="Cédula o correo institucional" style="margin:0 0 8px">
-      <input id="docPin" class="input" inputmode="numeric" maxlength="6" placeholder="PIN de acceso" style="margin:0 0 10px">
+      <input id="docPin" class="input" inputmode="numeric" maxlength="6" placeholder="PIN de acceso" style="margin:0 0 10px" onkeypress="if(event.key==='Enter')loginRol('DOCENTE')">
       <button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px" onclick="loginRol('DOCENTE')">Entrar como docente →</button>
     </div>
 
@@ -267,7 +268,7 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
 
     <div class="pt-foot">
       <b id="footNombreEscuela">Portal Educativo 360</b> · uso oficial institucional<br>
-      Funciona en celular y computadora · <span class="pt-ver">SaaS Multiescuela v3.4</span>
+      Funciona en celular y computadora · <span class="pt-ver">SaaS Multiescuela v3.5</span>
     </div>
   </div>
 </div>
@@ -300,23 +301,23 @@ td{padding:9px 8px;border-bottom:1px solid #F1F5F9;background:white}
 <div class="toast" id="toast"></div>
 <div class="modal-bg" id="modalBg" onclick="if(event.target===this) closeModal()"><div class="modal" id="modalBox"></div></div>
 
-<script src="notificaciones_360.js?v=3.4"></script>
-<script src="saas_core.js?v=3.4"></script>
-<script src="mod_direccion.js?v=3.4"></script>
-<script src="mod_docente.js?v=3.4"></script>
-<script src="mod_familia.js?v=3.4"></script>
+<script src="notificaciones_360.js?v=3.5"></script>
+<script src="saas_core.js?v=3.5"></script>
+<script src="mod_direccion.js?v=3.5"></script>
+<script src="mod_docente.js?v=3.5"></script>
+<script src="mod_familia.js?v=3.5"></script>
 <script>
-// Salvavidas visual: si pasados 10s sigue en screen-loading, pasa a la llave institucional
+// Salvavidas visual SOLO durante el arranque inicial (no interfiere con loginRol)
 setTimeout(function () {
+  if (!window._bootInicialEnCurso) return;
   var loading = document.getElementById("screen-loading");
   var selector = document.getElementById("screen-selector");
-  var login = document.getElementById("screen-login");
-  if (loading && loading.style.display !== "none" && selector && login &&
-      login.style.display === "none") {
+  if (loading && loading.style.display !== "none" && selector) {
+    window._bootInicialEnCurso = false;
     loading.style.display = "none";
     selector.style.display = "flex";
   }
-}, 10000);
+}, 15000);
 </script>
 </body>
 </html>

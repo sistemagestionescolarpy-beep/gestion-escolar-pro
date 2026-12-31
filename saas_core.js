@@ -1,13 +1,14 @@
 /**
- * NÚCLEO SAAS MULTIESCUELA - PORTAL EDUCATIVO 360
+ * NÚCLEO SAAS MULTIESCUELA - PORTAL EDUCATIVO 360 (v3.5)
  * Acceso directo por enlace (?escuela=ESC_0001) o llave institucional privada.
- * Notificaciones con tono + refresco automático suave cada 60 s (sin trabar UI).
+ * Notificaciones con tono + refresco automático suave cada 60 s.
  */
 
 const API_MAESTRA_URL = "https://script.google.com/macros/s/AKfycbwiZgWfwVe1XDlxETayXG540qoCj7pyZSJjBnCjiiOd5BKi60cf_ttsrmgq7IvElfhI/exec";
 const LOGO_DEFAULT = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'><circle cx='40' cy='40' r='38' fill='%230F2A54'/><path d='M40 18L14 31l26 13 26-13-26-13zm-16 20v13c0 6.5 7.2 12 16 12s16-5.5 16-12V38l-16 8-16-8z' fill='%23ffffff'/></svg>";
 const AUTO_REFRESCO_MS = 60000;
 const TIMEOUT_MAESTRA_MS = 12000;
+const TIMEOUT_LOGIN_MS = 18000;
 
 window.APP = {
   escuela: null,
@@ -17,8 +18,42 @@ window.APP = {
   vistaActual: "dashboard"
 };
 
+window._bootInicialEnCurso = true;
 window._notifPollTimer = null;
 window._recargandoEnCurso = false;
+
+function coreEsc_(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function coreStorageGet_(key) {
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+
+function coreStorageSet_(key, val) {
+  try { localStorage.setItem(key, val); } catch (e) {}
+}
+
+function coreStorageRemove_(key) {
+  try { localStorage.removeItem(key); } catch (e) {}
+}
+
+function limpiarEstadosModulos_() {
+  if (typeof window.docResetCtx_ === "function") window.docResetCtx_();
+  if (typeof window.dirResetCtx_ === "function") window.dirResetCtx_();
+  if (typeof window.famResetCtx_ === "function") window.famResetCtx_();
+  window.DOC_TODAS_TAREAS_CACHE = null;
+  window.DIR_STATE = null;
+  window.ESC_ACTUAL = null;
+  ["estPin", "padrePinHijo", "docPin", "dirPin"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+}
 
 window.addEventListener("DOMContentLoaded", () => {
   try {
@@ -29,18 +64,20 @@ window.addEventListener("DOMContentLoaded", () => {
 
     const params = new URLSearchParams(window.location.search);
     const idUrl = params.get("escuela");
-    const idGuardado = localStorage.getItem("saas_id_escuela");
+    const idGuardado = coreStorageGet_("saas_id_escuela");
 
     if (idUrl) {
       const limpio = idUrl.trim().toUpperCase();
-      localStorage.setItem("saas_id_escuela", limpio);
+      coreStorageSet_("saas_id_escuela", limpio);
       cargarConfigEscuela(limpio);
     } else if (idGuardado) {
       cargarConfigEscuela(idGuardado);
     } else {
+      window._bootInicialEnCurso = false;
       mostrarPantallaLlaveEscuela();
     }
   } catch (e) {
+    window._bootInicialEnCurso = false;
     mostrarPantallaLlaveEscuela();
   }
 });
@@ -72,9 +109,12 @@ function mostrarPantalla(id) {
       const el = document.getElementById(s);
       if (el) el.style.display = (s === id) ? (s === "screen-app" ? "block" : "flex") : "none";
     });
+  const fab = document.getElementById("menuFab");
+  if (fab) fab.style.display = (id === "screen-app") ? "flex" : "none";
 }
 
 function mostrarPantallaLlaveEscuela() {
+  window._bootInicialEnCurso = false;
   mostrarPantalla("screen-selector");
   setTimeout(() => {
     const inp = document.getElementById("inputCodigoEscuela");
@@ -99,24 +139,26 @@ async function cargarConfigEscuela(idEscuela) {
   try {
     const origen = encodeURIComponent(window.location.hostname);
     const res = await fetch(
-      `${API_MAESTRA_URL}?escuela=${encodeURIComponent(idEscuela)}&origin=${origen}`,
+      `${API_MAESTRA_URL}?escuela=${encodeURIComponent(idEscuela)}&origin=${origen}&_t=${Date.now()}`,
       { signal: ctrl.signal, redirect: "follow" }
     );
     const data = await res.json();
     clearTimeout(timer);
+    window._bootInicialEnCurso = false;
 
-    if (data.status === "bloqueado") {
-      localStorage.setItem("saas_id_escuela", data.escuela.id);
+    if (data.status === "bloqueado" && data.escuela) {
+      coreStorageSet_("saas_id_escuela", data.escuela.id);
       aplicarBranding(data.escuela);
       document.getElementById("blockLogo").src = data.escuela.logo || LOGO_DEFAULT;
-      document.getElementById("blockMensaje").innerText = data.mensaje;
+      document.getElementById("blockMensaje").innerText = data.mensaje || "Servicio temporalmente suspendido.";
       mostrarPantalla("screen-bloqueado");
       return;
     }
 
-    if (data.status === "activo") {
+    if (data.status === "activo" && data.escuela) {
       APP.escuela = data.escuela;
-      localStorage.setItem("saas_id_escuela", data.escuela.id);
+      window.ESC_ACTUAL = data.escuela; // Compatibilidad con módulos auxiliares
+      coreStorageSet_("saas_id_escuela", data.escuela.id);
       const nuevaUrl = `${window.location.pathname}?escuela=${encodeURIComponent(data.escuela.id)}`;
       window.history.replaceState({}, document.title, nuevaUrl);
       aplicarBranding(APP.escuela);
@@ -124,44 +166,48 @@ async function cargarConfigEscuela(idEscuela) {
       return;
     }
 
-    localStorage.removeItem("saas_id_escuela");
+    coreStorageRemove_("saas_id_escuela");
     toast("❌ " + (data.mensaje || "Código de institución no encontrado."));
     mostrarPantallaLlaveEscuela();
   } catch (e) {
     clearTimeout(timer);
+    window._bootInicialEnCurso = false;
     toast("⚠️ Tiempo agotado o error con el servidor maestro.");
     mostrarPantallaLlaveEscuela();
   }
 }
 
 function aplicarBranding(esc) {
-  const color = esc.color || "#0F2A54";
+  const safeEsc = esc || {};
+  const color = safeEsc.color || "#0F2A54";
   document.documentElement.style.setProperty("--navy", color);
   const meta = document.getElementById("metaThemeColor");
   if (meta) meta.setAttribute("content", color);
 
-  const logoSrc = esc.logo || LOGO_DEFAULT;
+  const logoSrc = safeEsc.logo || LOGO_DEFAULT;
   document.getElementById("portadaLogo").src = logoSrc;
   document.getElementById("topLogo").src = logoSrc;
 
-  document.getElementById("portadaTituloCorto").innerText = (esc.id || "PORTAL").replace("_", " ") + " · 360";
-  document.getElementById("portadaNombreInst").innerText = esc.nombre || "INSTITUCIÓN EDUCATIVA";
-  document.getElementById("portadaSubtitulo").innerText = esc.subtitulo || "Sistema Integral de Gestión Escolar";
-  document.getElementById("portadaLema").innerText = esc.lema || "Conectando familias, fortaleciendo la educación.";
-  document.getElementById("portadaCiudad").innerText = esc.ciudad || "PARAGUAY";
-  document.getElementById("footNombreEscuela").innerText = esc.nombre || "Portal Educativo 360";
+  document.getElementById("portadaTituloCorto").innerText = (safeEsc.id || "PORTAL").replace(/_/g, " ") + " · 360";
+  document.getElementById("portadaNombreInst").innerText = safeEsc.nombre || "INSTITUCIÓN EDUCATIVA";
+  document.getElementById("portadaSubtitulo").innerText = safeEsc.subtitulo || "Sistema Integral de Gestión Escolar";
+  document.getElementById("portadaLema").innerText = safeEsc.lema || "Conectando familias, fortaleciendo la educación.";
+  document.getElementById("portadaCiudad").innerText = safeEsc.ciudad || "PARAGUAY";
+  document.getElementById("footNombreEscuela").innerText = safeEsc.nombre || "Portal Educativo 360";
 
-  document.getElementById("brandName").innerText = esc.nombre || "Portal 360";
-  document.getElementById("brandSub").innerText = esc.ciudad || "PORTAL EDUCATIVO 360";
-  document.title = (esc.nombre || "Portal") + " — Portal 360";
+  document.getElementById("brandName").innerText = safeEsc.nombre || "Portal 360";
+  document.getElementById("brandSub").innerText = safeEsc.ciudad || "PORTAL EDUCATIVO 360";
+  document.title = (safeEsc.nombre || "Portal") + " — Portal 360";
 }
 
 function cambiarEscuela() {
   notifDetenerAutoRefresco_();
-  localStorage.removeItem("saas_id_escuela");
+  limpiarEstadosModulos_();
+  coreStorageRemove_("saas_id_escuela");
   window.history.replaceState({}, document.title, window.location.pathname);
   APP.escuela = null;
   APP.sesion = null;
+  APP.rol = null;
   APP.credenciales = null;
   const inp = document.getElementById("inputCodigoEscuela");
   if (inp) inp.value = "";
@@ -180,16 +226,16 @@ function pickRole(r) {
 }
 
 function construirUrlLogin_(rol, ci, pin) {
-  const token = encodeURIComponent(APP.escuela.token || "");
+  const token = encodeURIComponent((APP.escuela && APP.escuela.token) || "");
   if (rol === "DOCENTE" || rol === "ADMIN") {
-    return `${APP.escuela.urlScript}?action=loginDocente&ci=${encodeURIComponent(ci)}&pin=${encodeURIComponent(pin)}&token=${token}`;
+    return `${APP.escuela.urlScript}?action=loginDocente&ci=${encodeURIComponent(ci)}&pin=${encodeURIComponent(pin)}&token=${token}&_t=${Date.now()}`;
   }
-  return `${APP.escuela.urlScript}?action=loginFamilia&rol=${rol}&ci=${encodeURIComponent(ci)}&pin=${encodeURIComponent(pin)}&token=${token}`;
+  return `${APP.escuela.urlScript}?action=loginFamilia&rol=${encodeURIComponent(rol)}&ci=${encodeURIComponent(ci)}&pin=${encodeURIComponent(pin)}&token=${token}&_t=${Date.now()}`;
 }
 
 async function loginRol(rol) {
   if (!APP.escuela || !APP.escuela.urlScript) {
-    return toast("⚠️ Esta institución aún no tiene vinculada su base de datos.");
+    return toast("⚠️ Esta institución aún no tiene vinculada su base de datos (URL_Script_Escuela).");
   }
 
   let ci = "";
@@ -205,10 +251,28 @@ async function loginRol(rol) {
     if (!ci || !pin) return toast("Ingrese Cédula y PIN de 4 dígitos.");
   }
 
+  window._bootInicialEnCurso = false;
   mostrarPantalla("screen-loading");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_LOGIN_MS);
+
   try {
-    const res = await fetch(construirUrlLogin_(rol, ci, pin), { redirect: "follow" });
-    const data = await res.json();
+    const res = await fetch(construirUrlLogin_(rol, ci, pin), {
+      signal: ctrl.signal,
+      redirect: "follow"
+    });
+    const text = await res.text();
+    clearTimeout(timer);
+
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (parseErr) {
+      toast("⚠️ Respuesta inválida del servidor de la escuela. Verifique la implementación Web App.");
+      mostrarPantalla("screen-login");
+      return;
+    }
+
     if (data.status !== "ok") {
       toast("❌ " + (data.mensaje || "Credenciales incorrectas."));
       mostrarPantalla("screen-login");
@@ -221,6 +285,8 @@ async function loginRol(rol) {
       return;
     }
 
+    limpiarEstadosModulos_();
+    window.ESC_ACTUAL = APP.escuela;
     APP.rol = rol;
     APP.sesion = data;
     APP.credenciales = { rol, ci, pin };
@@ -236,7 +302,11 @@ async function loginRol(rol) {
     iniciarAppConRol(rol, data);
     notifIniciarAutoRefresco_();
   } catch (e) {
-    toast("⚠️ Error de conexión con la base de datos de la escuela: " + e.message);
+    clearTimeout(timer);
+    const msg = e && e.name === "AbortError"
+      ? "Tiempo de espera agotado al conectar con la escuela."
+      : ("Error de conexión con la base de datos de la escuela: " + (e.message || e));
+    toast("⚠️ " + msg);
     mostrarPantalla("screen-login");
   }
 }
@@ -244,8 +314,8 @@ async function loginRol(rol) {
 function registrarAccesoEnMaster(rol, data, ciFallback) {
   try {
     if (!APP.escuela || !APP.escuela.id) return;
-    const alumno = data.alumno || {};
-    const ci = alumno.CI || alumno.Cedula || ciFallback || "";
+    const alumno = (data && data.alumno) || {};
+    const ci = alumno.CI_Alumno || alumno.CI || alumno.Cedula || ciFallback || "";
     const nombre = alumno.Apellidos_Nombres || "";
     const grado = [alumno.Grado_Curso || "", alumno.Seccion || "", alumno.Turno || ""]
       .filter(Boolean)
@@ -264,7 +334,7 @@ function registrarAccesoEnMaster(rol, data, ciFallback) {
       origin: origen
     });
 
-    fetch(`${API_MAESTRA_URL}?${qs.toString()}`).catch(() => {});
+    fetch(`${API_MAESTRA_URL}?${qs.toString()}`, { redirect: "follow" }).catch(() => {});
   } catch (e) {
     console.warn("No se pudo registrar acceso:", e);
   }
@@ -273,14 +343,20 @@ function registrarAccesoEnMaster(rol, data, ciFallback) {
 async function obtenerResumenAccesosEscuela() {
   if (!APP.escuela || !APP.escuela.id) return { status: "error", resumen: [] };
   const origen = encodeURIComponent(window.location.hostname);
-  const res = await fetch(`${API_MAESTRA_URL}?accion=resumen_accesos&escuela=${encodeURIComponent(APP.escuela.id)}&origin=${origen}`);
+  const res = await fetch(
+    `${API_MAESTRA_URL}?accion=resumen_accesos&escuela=${encodeURIComponent(APP.escuela.id)}&origin=${origen}&_t=${Date.now()}`,
+    { redirect: "follow" }
+  );
   return await res.json();
 }
 
-function iniciarAppConRol(rol, data) {
+function iniciarAppConRol(rol, data, opciones = {}) {
+  const nombreRaw = (rol === "DOCENTE" || rol === "ADMIN")
+    ? ((data.usuario && data.usuario.nombre) || rol)
+    : ((data.alumno && data.alumno.Apellidos_Nombres) || "Estudiante");
   const nombreCorto = (rol === "DOCENTE" || rol === "ADMIN")
-    ? data.usuario.nombre.split(" ")[0]
-    : data.alumno.Apellidos_Nombres.split(",")[0];
+    ? String(nombreRaw).split(" ")[0]
+    : String(nombreRaw).split(",")[0];
 
   const iconos = { ADMIN: "🏫 ", DOCENTE: "👩‍🏫 ", ESTUDIANTE: "🎒 ", ENCARGADO: "👨‍👩‍👧 " };
   document.getElementById("userChip").innerText = (iconos[rol] || "") + nombreCorto;
@@ -291,9 +367,13 @@ function iniciarAppConRol(rol, data) {
   }
 
   mostrarPantalla("screen-app");
-  if (rol === "ADMIN") iniciarModuloDireccion(data);
-  else if (rol === "DOCENTE") iniciarModuloDocente(data);
-  else iniciarModuloFamilia(data);
+  if (rol === "ADMIN") {
+    iniciarModuloDireccion(data, opciones.vista || null);
+  } else if (rol === "DOCENTE") {
+    iniciarModuloDocente(data, opciones);
+  } else {
+    iniciarModuloFamilia(data, opciones.vista || null);
+  }
 }
 
 async function recargarDatosApp(opciones = {}) {
@@ -304,13 +384,22 @@ async function recargarDatosApp(opciones = {}) {
   const silencioso = Boolean(opciones.silencioso);
   if (!silencioso) toast("🔄 Actualizando datos...");
 
+  const rolActual = APP.rol;
+  const vistaPrevia = document.querySelector(".menu-btn.active")?.dataset?.nav || null;
+  const idxCursoDocPrev = (window.DOC_CTX && Number.isInteger(window.DOC_CTX.idxCurso)) ? window.DOC_CTX.idxCurso : 0;
+
   try {
     let data = null;
     if (APP.credenciales && APP.credenciales.ci && APP.credenciales.pin) {
-      const url = construirUrlLogin_(APP.rol, APP.credenciales.ci, APP.credenciales.pin) + "&_t=" + Date.now();
-      const res = await fetch(url, { redirect: "follow" });
+      const res = await fetch(
+        construirUrlLogin_(APP.rol, APP.credenciales.ci, APP.credenciales.pin),
+        { redirect: "follow" }
+      );
       data = await res.json();
     }
+
+    // Abortar si el usuario cerró sesión mientras llegaba la respuesta
+    if (APP.rol !== rolActual) return;
 
     if (data && data.status === "ok") {
       APP.sesion = data;
@@ -320,13 +409,11 @@ async function recargarDatosApp(opciones = {}) {
       }
 
       if (!silencioso) {
-        const vistaPrevia = document.querySelector(".menu-btn.active")?.dataset?.nav;
-        iniciarAppConRol(APP.rol, data);
-        if (vistaPrevia && typeof seleccionarMenu === "function") {
-          seleccionarMenu(vistaPrevia);
-        }
+        iniciarAppConRol(APP.rol, data, { vista: vistaPrevia, idxCurso: idxCursoDocPrev });
         toast("✅ Datos actualizados");
       }
+    } else if (!silencioso) {
+      toast("⚠️ " + ((data && data.mensaje) || "No se pudo actualizar en este momento."));
     }
   } catch (e) {
     if (!silencioso) toast("⚠️ No se pudo actualizar en este momento.");
@@ -337,6 +424,7 @@ async function recargarDatosApp(opciones = {}) {
 
 function logout() {
   notifDetenerAutoRefresco_();
+  limpiarEstadosModulos_();
   APP.sesion = null;
   APP.rol = null;
   APP.credenciales = null;
@@ -344,29 +432,37 @@ function logout() {
   toast("👋 Sesión cerrada");
 }
 
-function construirNavegacion(items, callbackNavegar) {
+function construirNavegacion(items, callbackNavegar, vistaInicialId) {
   window._navCallback = callbackNavegar;
   window._navItems = items;
 
   const sidebar = document.getElementById("sidebar");
-  const uNombre = (APP.rol === "ADMIN" || APP.rol === "DOCENTE") ? APP.sesion.usuario.nombre : APP.sesion.alumno.Apellidos_Nombres;
-  const uSub = (APP.rol === "ADMIN" || APP.rol === "DOCENTE") ? APP.rol : `${APP.sesion.alumno.Grado_Curso} "${APP.sesion.alumno.Seccion}"`;
+  const uNombre = (APP.rol === "ADMIN" || APP.rol === "DOCENTE")
+    ? ((APP.sesion.usuario && APP.sesion.usuario.nombre) || APP.rol)
+    : ((APP.sesion.alumno && APP.sesion.alumno.Apellidos_Nombres) || "Estudiante");
+  const uSub = (APP.rol === "ADMIN" || APP.rol === "DOCENTE")
+    ? APP.rol
+    : `${(APP.sesion.alumno && APP.sesion.alumno.Grado_Curso) || ""} "${(APP.sesion.alumno && APP.sesion.alumno.Seccion) || ""}"`;
+
+  const activaId = vistaInicialId && items.some(x => x.id === vistaInicialId)
+    ? vistaInicialId
+    : (items[0] ? items[0].id : "");
 
   sidebar.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;padding:6px 4px 12px;border-bottom:1px solid var(--border);margin-bottom:8px">
-      <div class="avatar">${uNombre.slice(0, 2).toUpperCase()}</div>
+      <div class="avatar">${coreEsc_(String(uNombre).slice(0, 2).toUpperCase())}</div>
       <div style="line-height:1.15;min-width:0">
-        <b style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${uNombre}</b>
-        <span style="font-size:11px;color:var(--muted)">${uSub}</span>
+        <b style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${coreEsc_(uNombre)}</b>
+        <span style="font-size:11px;color:var(--muted)">${coreEsc_(uSub)}</span>
       </div>
     </div>
     <div class="menu-label">Menú Institucional</div>
-    ${items.map((it, idx) => `
-      <button class="menu-btn ${idx === 0 ? "active" : ""}" data-nav="${it.id}" onclick="seleccionarMenu('${it.id}')">
+    ${items.map(it => `
+      <button type="button" class="menu-btn ${it.id === activaId ? "active" : ""}" data-nav="${coreEsc_(it.id)}" onclick="seleccionarMenu('${coreEsc_(it.id)}')">
         <span class="ic">${it.ic}</span>
         <span style="line-height:1.1">
-          <span style="display:block">${it.label}</span>
-          <span style="font-size:10.5px;color:var(--muted);font-weight:500">${it.sub || ""}</span>
+          <span style="display:block">${coreEsc_(it.label)}</span>
+          <span style="font-size:10.5px;color:var(--muted);font-weight:500">${coreEsc_(it.sub || "")}</span>
         </span>
       </button>
     `).join("")}
@@ -374,11 +470,11 @@ function construirNavegacion(items, callbackNavegar) {
 
   const mnav = document.getElementById("mobileNav");
   const visibles = items.slice(0, 4);
-  mnav.innerHTML = visibles.map((it, idx) => `
-    <button class="mnav ${idx === 0 ? "active" : ""}" data-nav="${it.id}" onclick="seleccionarMenu('${it.id}')">
-      <i>${it.ic}</i><span>${it.label.split(" ")[0]}</span>
+  mnav.innerHTML = visibles.map(it => `
+    <button type="button" class="mnav ${it.id === activaId ? "active" : ""}" data-nav="${coreEsc_(it.id)}" onclick="seleccionarMenu('${coreEsc_(it.id)}')">
+      <i>${it.ic}</i><span>${coreEsc_(String(it.label).split(" ")[0])}</span>
     </button>
-  `).join("") + `<button class="mnav" onclick="abrirMenuCompletoMovil()"><i>☰</i><span>Más</span></button>`;
+  `).join("") + `<button type="button" class="mnav" onclick="abrirMenuCompletoMovil()"><i>☰</i><span>Más</span></button>`;
 }
 
 function seleccionarMenu(id) {
@@ -395,9 +491,9 @@ function abrirMenuCompletoMovil() {
     <h3 style="margin-bottom:10px">☰ Todas las secciones</h3>
     <div style="display:grid;gap:6px">
       ${items.map(it => `
-        <button class="menu-btn" onclick="closeModal();seleccionarMenu('${it.id}')">
+        <button type="button" class="menu-btn" onclick="closeModal();seleccionarMenu('${coreEsc_(it.id)}')">
           <span class="ic">${it.ic}</span>
-          <span><b>${it.label}</b><br><small style="color:var(--muted)">${it.sub || ""}</small></span>
+          <span><b>${coreEsc_(it.label)}</b><br><small style="color:var(--muted)">${coreEsc_(it.sub || "")}</small></span>
         </button>
       `).join("")}
     </div>
@@ -408,9 +504,12 @@ function crearBotonMenuFlotante() {
   if (document.getElementById("menuFab")) return;
   const b = document.createElement("button");
   b.id = "menuFab";
+  b.type = "button";
+  b.title = "Abrir menú completo";
   b.innerHTML = "☰";
   b.style.right = "16px";
   b.style.bottom = "82px";
+  b.style.display = "none";
   b.onclick = () => {
     if (document.getElementById("screen-app").style.display !== "none") abrirMenuCompletoMovil();
   };
@@ -418,18 +517,25 @@ function crearBotonMenuFlotante() {
 }
 
 async function apiPostEscuela(payload) {
-  payload.token = (APP.escuela && APP.escuela.token) || "";
-  const res = await fetch(APP.escuela.urlScript, {
-    method: "POST",
-    redirect: "follow",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(payload)
-  });
-  const text = await res.text();
+  if (!APP.escuela || !APP.escuela.urlScript) {
+    return { status: "error", mensaje: "No hay URL del script de la institución configurada." };
+  }
+  const bodyObj = Object.assign({}, payload || {}, { token: APP.escuela.token || "" });
   try {
-    return JSON.parse(text);
+    const res = await fetch(APP.escuela.urlScript, {
+      method: "POST",
+      redirect: "follow",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(bodyObj)
+    });
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      return { status: "error", mensaje: "Respuesta no JSON del servidor: " + text.slice(0, 140) };
+    }
   } catch (e) {
-    return { status: "error", mensaje: "Respuesta no JSON del servidor: " + text.slice(0, 140) };
+    return { status: "error", mensaje: "Error de red al conectar con el servidor: " + (e.message || e) };
   }
 }
 
@@ -439,8 +545,9 @@ function toast(msg) {
   t.innerText = msg;
   t.style.display = "block";
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => { t.style.display = "none"; }, 3500);
+  window._toastTimer = setTimeout(() => { t.style.display = "none"; }, 3800);
 }
+window.showToast = toast;
 
 function openModal(html) {
   document.getElementById("modalBox").innerHTML = html;

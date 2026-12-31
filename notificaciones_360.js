@@ -1,7 +1,8 @@
 /**
- * NOTIFICACIONES 360 (notificaciones_360.js)
+ * NOTIFICACIONES 360 (notificaciones_360.js) — v3.5
  * Tono suave por Web Audio API + detector de nuevos Mensajes y Avisos.
  * Aislado por colegio (ID_ESCUELA), rol y usuario (CI).
+ * Incluye acceso seguro a localStorage para navegadores en modo privado.
  */
 
 window.NOTIF_360 = {
@@ -9,6 +10,14 @@ window.NOTIF_360 = {
   cooldownMs: 4000,
   ultimaReproduccion: 0
 };
+
+function notifStorageGet_(key) {
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+
+function notifStorageSet_(key, val) {
+  try { localStorage.setItem(key, val); } catch (e) {}
+}
 
 function notifClaveScope_(usuarioId) {
   const esc = String((window.APP && APP.escuela && (APP.escuela.id || APP.escuela.token)) || "ESC_DEF")
@@ -26,13 +35,13 @@ function notifClaveScope_(usuarioId) {
 
 function notifEstaHabilitado_(usuarioId) {
   const key = "notif_sound_360_" + notifClaveScope_(usuarioId);
-  const val = localStorage.getItem(key);
+  const val = notifStorageGet_(key);
   return val === null ? true : val === "1";
 }
 
 function notifSetHabilitado_(activo, usuarioId) {
   const key = "notif_sound_360_" + notifClaveScope_(usuarioId);
-  localStorage.setItem(key, activo ? "1" : "0");
+  notifStorageSet_(key, activo ? "1" : "0");
   notifActualizarBotonesUI_(usuarioId);
   if (activo) {
     notifDesbloquearAudio_();
@@ -98,7 +107,7 @@ function notifReproducirTono_(tipo = "mensaje") {
 function notifLeerVistos_(canal, usuarioId) {
   const key = `notif_seen_${canal}_360_` + notifClaveScope_(usuarioId);
   try {
-    const arr = JSON.parse(localStorage.getItem(key) || "[]");
+    const arr = JSON.parse(notifStorageGet_(key) || "[]");
     return new Set(Array.isArray(arr) ? arr.map(String) : []);
   } catch (e) {
     return new Set();
@@ -108,7 +117,7 @@ function notifLeerVistos_(canal, usuarioId) {
 function notifGuardarVistos_(canal, setIds, usuarioId) {
   const key = `notif_seen_${canal}_360_` + notifClaveScope_(usuarioId);
   const recortado = Array.from(setIds).slice(-200);
-  localStorage.setItem(key, JSON.stringify(recortado));
+  notifStorageSet_(key, JSON.stringify(recortado));
 }
 
 function notifProcesarColeccion(canal, items, campoId, usuarioId, opciones = {}) {
@@ -119,12 +128,12 @@ function notifProcesarColeccion(canal, items, campoId, usuarioId, opciones = {})
 
   const vistos = notifLeerVistos_(canal, usuarioId);
   const scopeKey = "notif_init_360_" + canal + "_" + notifClaveScope_(usuarioId);
-  const yaInicializado = localStorage.getItem(scopeKey) === "1";
+  const yaInicializado = notifStorageGet_(scopeKey) === "1";
 
   if (!yaInicializado) {
     idsActuales.forEach(id => vistos.add(id));
     notifGuardarVistos_(canal, vistos, usuarioId);
-    localStorage.setItem(scopeKey, "1");
+    notifStorageSet_(scopeKey, "1");
     return { nuevos: 0, idsNuevos: [] };
   }
 
