@@ -462,21 +462,120 @@ function dirActualizarTablaAlumnosDom_() {
   wrap.innerHTML = `
     <div class="table-wrap">
       <table>
-        <thead><tr><th>CI</th><th>Apellidos y Nombres</th><th>Grado/Curso</th><th>Sección</th><th>Turno</th></tr></thead>
+        <thead><tr><th>CI</th><th>Apellidos y Nombres</th><th>Grado/Curso</th><th>Sección</th><th>Turno</th><th style="text-align:center;width:110px">Acción</th></tr></thead>
         <tbody>
-          ${filtrados.map(a => `
+          ${filtrados.map(a => {
+            const ci = String(a.ci || a.CI_Alumno || "").trim();
+            const nom = String(a.nombre || a.Apellidos_Nombres || "").trim();
+            return `
             <tr>
-              <td>${escapeHtml360(a.ci || a.CI_Alumno || "")}</td>
-              <td><b>${escapeHtml360(a.nombre || a.Apellidos_Nombres || "")}</b></td>
+              <td>${escapeHtml360(ci)}</td>
+              <td><b>${escapeHtml360(nom)}</b></td>
               <td>${escapeHtml360(a.grado || a.Grado_Curso || "")}</td>
               <td>${escapeHtml360(a.seccion || a.Seccion || "")}</td>
               <td>${escapeHtml360(a.turno || a.Turno || "")}</td>
+              <td style="text-align:center">
+                <button type="button" class="btn btn-ghost" style="padding:5px 9px;font-size:11.5px;color:#B91C1C" onclick="dirAbrirModalQuitarAlumno('${escapeHtml360(ci)}')">🗑️ Quitar</button>
+              </td>
             </tr>
-          `).join("")}
+          `;
+          }).join("")}
         </tbody>
       </table>
     </div>
   `;
+}
+
+function dirAbrirModalQuitarAlumno(ci) {
+  const st = obtenerEstadoDireccion360();
+  const al = (st.alumnos || []).find(a => String(a.ci || a.CI_Alumno || "").replace(/\D/g, "") === String(ci).replace(/\D/g, ""));
+  if (!al) return;
+  const nom = al.nombre || al.Apellidos_Nombres || ci;
+  openModal(`
+    <h3 style="color:var(--navy);margin-bottom:6px">Quitar estudiante de la app</h3>
+    <p style="font-size:13px;color:#334155;margin-bottom:10px">
+      Estudiante: <b>${escapeHtml360(nom)}</b> (C.I.: <b>${escapeHtml360(ci)}</b>)
+    </p>
+    <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Motivo (queda guardado en Movimientos)</label>
+    <input id="inpMotivoBajaDir" class="input" value="Eliminado de planilla oficial MEC" style="margin:6px 0 12px">
+    <div style="display:grid;gap:8px">
+      <button type="button" class="btn btn-amber" style="justify-content:center" onclick="dirConfirmarQuitarAlumnos(['${escapeHtml360(ci)}'], 'BAJA', document.getElementById('inpMotivoBajaDir').value)">🟡 Dar de baja (INACTIVO — Recomendado, conserva historial)</button>
+      <button type="button" class="btn btn-danger" style="justify-content:center" onclick="dirConfirmarQuitarAlumnos(['${escapeHtml360(ci)}'], 'ELIMINAR', document.getElementById('inpMotivoBajaDir').value)">🔴 Eliminar fila definitivamente de ALUMNOS</button>
+      <button type="button" class="btn btn-ghost" style="justify-content:center" onclick="closeModal()">Cancelar</button>
+    </div>
+  `);
+}
+
+async function dirConfirmarQuitarAlumnos(cis, modo, motivo) {
+  if (!Array.isArray(cis) || !cis.length) return toast("⚠️ Seleccione al menos un estudiante.");
+  if (modo === "ELIMINAR" && !confirm(`¿Eliminar definitivamente ${cis.length} fila(s) de la hoja ALUMNOS? Esta acción no se puede deshacer.`)) return;
+
+  closeModal();
+  toast(modo === "ELIMINAR" ? "⏳ Eliminando estudiante(s)..." : "⏳ Dando de baja estudiante(s)...");
+  const res = await apiPostEscuela({
+    action: "eliminarAlumnos",
+    cis,
+    modo,
+    motivo: motivo || "Actualización según planilla oficial MEC",
+    autor: (window.APP && APP.sesion && APP.sesion.usuario && APP.sesion.usuario.nombre) || "Dirección"
+  });
+  if (res && res.status === "ok") {
+    const st = obtenerEstadoDireccion360();
+    if (Array.isArray(res.alumnos)) st.alumnos = res.alumnos;
+    toast(`✅ ${res.afectados} estudiante(s) ${modo === "ELIMINAR" ? "eliminado(s)" : "dado(s) de baja"}`);
+    if (st.tab === "alumnos") renderAlumnosDireccion360(document.getElementById("appContent"));
+    else if (st.tab === "panel") renderPanelDireccion360(document.getElementById("appContent"));
+  } else {
+    toast("❌ " + ((res && res.mensaje) || "No se pudo completar la operación."));
+  }
+}
+
+async function dirDepurarSegunMEC360() {
+  toast("⏳ Comparando padrón de la app con las planillas oficiales del MEC...");
+  const res = await apiPostEscuela({ action: "compararAlumnosConPlanillas" });
+  if (!res || res.status !== "ok") {
+    return toast("❌ " + ((res && res.mensaje) || "No se pudo comparar con las planillas."));
+  }
+  const sobrantes = res.sobrantes || [];
+  const resumenHTML = (res.resumenPlanillas || []).map(p =>
+    p.ok
+      ? `<div style="font-size:11.5px;color:#334155">📄 <b>${escapeHtml360(p.planilla)}</b> (hoja <i>${escapeHtml360(p.hoja)}</i>): ${p.total} alumno(s)</div>`
+      : `<div style="font-size:11.5px;color:#991B1B">❌ ${escapeHtml360(p.planilla)}: ${escapeHtml360(p.error)}</div>`
+  ).join("");
+
+  if (!sobrantes.length) {
+    openModal(`
+      <h3 style="color:var(--navy);margin-bottom:6px">✅ Padrón sincronizado</h3>
+      <div class="mini-alert mini-alert-green">Todos los estudiantes activos de la app (${res.totalApp}) coinciden con las planillas oficiales del MEC.</div>
+      ${resumenHTML}
+      <div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="btn btn-primary" onclick="closeModal()">Cerrar</button></div>
+    `);
+    return;
+  }
+
+  openModal(`
+    <h3 style="color:var(--navy);margin-bottom:6px">🧹 Alumnos que ya NO están en la planilla MEC (${sobrantes.length})</h3>
+    <div style="margin-bottom:8px">${resumenHTML}</div>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:8px">Desmarque los que desee conservar. Los que queden marcados serán dados de baja o eliminados.</p>
+    <div style="max-height:280px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:6px;margin-bottom:10px">
+      ${sobrantes.map(s => `
+        <label style="display:flex;gap:8px;align-items:center;padding:6px;border-bottom:1px solid #F1F5F9;cursor:pointer;font-size:12.5px">
+          <input type="checkbox" class="chk-depurar-al" value="${escapeHtml360(s.ci)}" checked>
+          <span><b>${escapeHtml360(s.nombre)}</b> — C.I.: ${escapeHtml360(s.ci)} <small style="color:var(--muted)">(${escapeHtml360(s.grado)} "${escapeHtml360(s.seccion)}" ${escapeHtml360(s.turno)})</small></span>
+        </label>
+      `).join("")}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+      <button type="button" class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+      <button type="button" class="btn btn-amber" onclick="dirEjecutarDepuracion_('BAJA')">🟡 Dar de baja marcados</button>
+      <button type="button" class="btn btn-danger" onclick="dirEjecutarDepuracion_('ELIMINAR')">🔴 Eliminar marcados</button>
+    </div>
+  `);
+}
+
+function dirEjecutarDepuracion_(modo) {
+  const cis = Array.from(document.querySelectorAll(".chk-depurar-al:checked")).map(el => el.value);
+  dirConfirmarQuitarAlumnos(cis, modo, "Eliminado de planilla oficial MEC (depuración)");
 }
 
 async function importarAlumnosDesdePlanillas360(idxPlanilla) {
@@ -536,6 +635,7 @@ function renderAlumnosDireccion360(container) {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn btn-primary" onclick="importarAlumnosDesdePlanillas360()">📥 Importar desde planillas oficiales</button>
+          <button type="button" class="btn btn-amber" onclick="dirDepurarSegunMEC360()">🧹 Depurar según MEC</button>
           <button type="button" class="btn btn-ghost" onclick="sincronizarResumenDireccion360()">🔄 Sincronizar</button>
           <button type="button" class="btn btn-success" onclick="exportarAlumnosCsv360()">📥 Exportar Excel</button>
         </div>
