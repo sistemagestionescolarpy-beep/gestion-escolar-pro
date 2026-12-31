@@ -22,6 +22,36 @@ window.FAM_EXAM = {
 function famResetCtx_() {
   window.FAM_EXAM = { respuestas: {}, reintentando: {} };
   window._famCargandoBoletin = false;
+  window.FAM_ETAPA_LIBRETA = "E1";
+}
+
+window.FAM_ETAPA_LIBRETA = "E1";
+
+function famEtiquetaEtapa_(etapa) {
+  if (etapa === "E1") return "1.ª Etapa";
+  if (etapa === "E2") return "2.ª Etapa";
+  return "1.ª y 2.ª Etapa";
+}
+
+function famRenderSelectEtapaLibreta_() {
+  const et = window.FAM_ETAPA_LIBRETA || "E1";
+  return `
+    <select id="selEtapaLibreta" class="select" style="width:auto;min-width:170px;padding:7px 10px;font-size:12.5px;font-weight:700" onchange="famCambiarEtapaLibreta(this.value)">
+      <option value="E1" ${et === "E1" ? "selected" : ""}>1.ª Etapa (E1)</option>
+      <option value="E2" ${et === "E2" ? "selected" : ""}>2.ª Etapa (E2)</option>
+      <option value="TODAS" ${et === "TODAS" ? "selected" : ""}>Ambas Etapas (E1 y E2)</option>
+    </select>
+  `;
+}
+
+async function famCambiarEtapaLibreta(etapa) {
+  window.FAM_ETAPA_LIBRETA = (etapa === "E1" || etapa === "E2") ? etapa : "TODAS";
+  if (window.APP && APP.sesion) {
+    APP.sesion.notasOficialesMEC = { vinculado: false, cargando: true, etapa: window.FAM_ETAPA_LIBRETA, materias: [] };
+  }
+  const tabAct = document.querySelector(".menu-btn.active")?.dataset?.nav;
+  if (tabAct === "notas") renderVistaFamilia("notas");
+  await famCargarBoletinMEC_(false, window.FAM_ETAPA_LIBRETA);
 }
 
 function famIniciarReintento(idTar) {
@@ -54,32 +84,39 @@ function iniciarModuloFamilia(data, vistaInicial) {
 
 window._famCargandoBoletin = false;
 
-async function famCargarBoletinMEC_(forzar) {
-  if (window._famCargandoBoletin) return;
+async function famCargarBoletinMEC_(forzar, etapaParam) {
+  if (window._famCargandoBoletin && !etapaParam) return;
   const s = window.APP && APP.sesion;
   if (!s || !s.alumno || !APP.escuela || !APP.escuela.urlScript) return;
+  const etapa = (etapaParam === "E1" || etapaParam === "E2" || etapaParam === "TODAS")
+    ? etapaParam
+    : (window.FAM_ETAPA_LIBRETA || "E1");
+  window.FAM_ETAPA_LIBRETA = etapa;
   window._famCargandoBoletin = true;
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 45000);
   try {
     const al = s.alumno;
-    const q = `action=getBoletinMEC&ci=${encodeURIComponent(al.CI_Alumno || "")}&grado=${encodeURIComponent(al.Grado_Curso || "")}&seccion=${encodeURIComponent(al.Seccion || "")}&turno=${encodeURIComponent(al.Turno || "")}&forzar=${forzar ? "1" : "0"}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
+    const q = `action=getBoletinMEC&ci=${encodeURIComponent(al.CI_Alumno || "")}&grado=${encodeURIComponent(al.Grado_Curso || "")}&seccion=${encodeURIComponent(al.Seccion || "")}&turno=${encodeURIComponent(al.Turno || "")}&etapa=${encodeURIComponent(etapa)}&forzar=${forzar ? "1" : "0"}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
     const res = await fetch(`${APP.escuela.urlScript}?${q}`, { signal: ctrl.signal, redirect: "follow" });
     const data = await res.json();
     clearTimeout(timer);
+    // Ignorar respuesta vieja si el usuario cambió de etapa mientras llegaba
+    if (window.FAM_ETAPA_LIBRETA !== etapa) return;
     if (data && data.status === "ok" && data.notasOficialesMEC) {
       APP.sesion.notasOficialesMEC = data.notasOficialesMEC;
       const tabAct = document.querySelector(".menu-btn.active")?.dataset?.nav;
       if (APP.rol === "ESTUDIANTE" || APP.rol === "ENCARGADO") {
         if (tabAct === "notas" || tabAct === "inicio") renderVistaFamilia(tabAct);
       }
-      if (forzar) toast("✅ Boletín actualizado desde la planilla");
+      if (forzar) toast(`✅ Boletín (${famEtiquetaEtapa_(etapa)}) actualizado`);
     } else if (forzar) {
       toast("⚠️ " + ((data && data.mensaje) || "No se pudo leer la planilla oficial."));
     }
   } catch (e) {
     clearTimeout(timer);
+    if (window.FAM_ETAPA_LIBRETA !== etapa) return;
     if (APP.sesion && APP.sesion.notasOficialesMEC && APP.sesion.notasOficialesMEC.cargando) {
       APP.sesion.notasOficialesMEC = {
         vinculado: false,
@@ -478,18 +515,22 @@ function renderVistaFamilia(sec) {
 
     const bloqueOficialMEC = (mec && mec.cargando) ? `
       <div class="card" style="border-top:4px solid var(--navy)">
-        <div class="card-title">🏛️ Boletín Oficial — Planilla del MEC</div>
-        <p style="font-size:13px;color:var(--muted);margin:6px 0 0">⏳ Cargando calificaciones desde la planilla oficial del colegio...</p>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <div class="card-title" style="margin:0">🏛️ Boletín Oficial — Planilla del MEC</div>
+          ${famRenderSelectEtapaLibreta_()}
+        </div>
+        <p style="font-size:13px;color:var(--muted);margin:6px 0 0">⏳ Cargando calificaciones de <b>${famEtiquetaEtapa_(window.FAM_ETAPA_LIBRETA)}</b> desde la planilla oficial del colegio...</p>
       </div>
     ` : (mec && mec.vinculado) ? `
       <div class="card" style="border-top:4px solid var(--navy)">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
           <div>
             <div class="card-title">🏛️ Boletín Oficial — Planilla del MEC</div>
-            <div class="card-sub" style="margin:0">Planilla: <b>${famEsc_(mec.nombrePlanilla || "Planilla Oficial de Grado")}</b></div>
+            <div class="card-sub" style="margin:0">Planilla: <b>${famEsc_(mec.nombrePlanilla || "Planilla Oficial de Grado")}</b> · <b>${famEtiquetaEtapa_(mec.etapa || window.FAM_ETAPA_LIBRETA)}</b></div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-primary" onclick="famActualizarPlanillaNotas()">🔄 Actualizar desde la planilla</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            ${famRenderSelectEtapaLibreta_()}
+            <button type="button" class="btn btn-primary" onclick="famActualizarPlanillaNotas()">🔄 Actualizar</button>
             <button type="button" class="btn btn-success" onclick="famImprimirLibretaPDF()">🖨️ Imprimir Libreta (PDF)</button>
           </div>
         </div>
@@ -538,7 +579,10 @@ function renderVistaFamilia(sec) {
       </div>
     ` : `
       <div class="card" style="background:#FFFBEB;border-color:#FDE68A">
-        <div class="card-title" style="color:#92400E">🏛️ Planilla Oficial del MEC</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <div class="card-title" style="color:#92400E;margin:0">🏛️ Planilla Oficial del MEC</div>
+          ${famRenderSelectEtapaLibreta_()}
+        </div>
         <p style="font-size:13px;color:#78350F;margin:0 0 10px 0">
           ${mec && mec.error
             ? "Detalle técnico de conexión: <b>" + famEsc_(mec.error) + "</b>"
@@ -694,16 +738,18 @@ function renderVistaFamilia(sec) {
 }
 
 async function famActualizarPlanillaNotas() {
-  toast("⏳ Actualizando notas desde la Planilla Oficial del MEC...");
-  await famCargarBoletinMEC_(true);
+  const etapa = window.FAM_ETAPA_LIBRETA || "E1";
+  toast(`⏳ Actualizando notas (${famEtiquetaEtapa_(etapa)}) desde la Planilla Oficial del MEC...`);
+  await famCargarBoletinMEC_(true, etapa);
 }
 
 function famDescargarLibretaHTML_(htmlCompleto, nombreAl) {
   try {
+    const et = window.FAM_ETAPA_LIBRETA || "E1";
     const blob = new Blob([htmlCompleto], { type: "text/html;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "Libreta_MEC_" + String(nombreAl || "Estudiante").replace(/[^a-zA-Z0-9_-]+/g, "_") + ".html";
+    a.download = "Libreta_MEC_" + et + "_" + String(nombreAl || "Estudiante").replace(/[^a-zA-Z0-9_-]+/g, "_") + ".html";
     a.click();
   } catch (e) {}
 }
@@ -770,7 +816,7 @@ function famImprimirLibretaPDF() {
       <div class="header">
         <h2>Ministerio de Educación y Ciencias — República del Paraguay</h2>
         <h1>${famEsc_((APP.escuela && APP.escuela.nombre) || "Institución Educativa")}</h1>
-        <p>${famEsc_((APP.escuela && APP.escuela.ciudad) || "Paraguay")} · <b>LIBRETA OFICIAL DE CALIFICACIONES</b></p>
+        <p>${famEsc_((APP.escuela && APP.escuela.ciudad) || "Paraguay")} · <b>LIBRETA OFICIAL DE CALIFICACIONES — ${famEsc_(famEtiquetaEtapa_(mec.etapa || window.FAM_ETAPA_LIBRETA).toUpperCase())}</b></p>
       </div>
 
       <table class="datos">
