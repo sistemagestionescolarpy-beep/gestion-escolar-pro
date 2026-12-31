@@ -662,12 +662,106 @@ async function dirPublicarComunicado_(destinatario) {
   }
 }
 
+function dirAporteCursosDisponibles_() {
+  const st = obtenerEstadoDireccion360();
+  const mapa = new Map();
+  (st.alumnos || []).forEach(a => {
+    const g = String(a.grado || a.Grado_Curso || "").trim();
+    const s = String(a.seccion || a.Seccion || "").trim();
+    const t = String(a.turno || a.Turno || "").trim();
+    const clave = `${g}|${s}|${t}`;
+    if (!mapa.has(clave)) mapa.set(clave, { clave, grado: g, seccion: s, turno: t });
+  });
+  return Array.from(mapa.values());
+}
+
+function dirRenderTablaAporteRegistro_() {
+  const wrap = document.getElementById("dirAporteAlumnosWrap");
+  if (!wrap) return;
+  const st = obtenerEstadoDireccion360();
+  const cursoSel = (document.getElementById("dirApoCurso")?.value || "").trim();
+  const alumnos = (st.alumnos || []).filter(a => {
+    if (!cursoSel) return true;
+    const g = String(a.grado || a.Grado_Curso || "").trim();
+    const s = String(a.seccion || a.Seccion || "").trim();
+    const t = String(a.turno || a.Turno || "").trim();
+    return `${g}|${s}|${t}` === cursoSel;
+  });
+  if (!alumnos.length) {
+    wrap.innerHTML = `<div class="mini-alert mini-alert-blue">No hay alumnos en el filtro seleccionado.</div>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Estudiante</th><th style="width:155px">Estado ACE</th><th style="width:130px">Monto (Gs.)</th><th>Observación / Recibo</th></tr></thead>
+        <tbody>
+          ${alumnos.map(al => {
+            const ci = String(al.ci || al.CI_Alumno || "").trim();
+            const g = String(al.grado || al.Grado_Curso || "").trim();
+            const s = String(al.seccion || al.Seccion || "").trim();
+            const t = String(al.turno || al.Turno || "").trim();
+            return `
+              <tr>
+                <td><b>${escapeHtml360(al.nombre || al.Apellidos_Nombres || "")}</b><br><small style="color:var(--muted)">CI: ${escapeHtml360(ci)} · ${escapeHtml360(g)} "${escapeHtml360(s)}" (${escapeHtml360(t)})</small></td>
+                <td>
+                  <select class="select dir-apo-sel" data-ci="${escapeHtml360(ci)}" data-grado="${escapeHtml360(g)}" data-seccion="${escapeHtml360(s)}" data-turno="${escapeHtml360(t)}" style="padding:7px 8px;font-size:12.5px">
+                    <option value="">-- Sin cambio --</option>
+                    <option value="Pago Total">Pago Total</option>
+                    <option value="Pago Parcial">Pago Parcial</option>
+                    <option value="Pendiente">Pendiente</option>
+                  </select>
+                </td>
+                <td><input id="dirApoMonto_${escapeHtml360(ci)}" type="number" min="0" step="1000" class="input" placeholder="0" style="padding:7px 8px;font-size:12.5px"></td>
+                <td><input id="dirApoObs_${escapeHtml360(ci)}" class="input" placeholder="Ej: Recibo N.º 125" style="padding:7px 8px;font-size:12.5px"></td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function dirGuardarAporte_() {
+  const etapa = (document.getElementById("dirApoEtapa")?.value || "").trim() || ("ACE_" + new Date().getFullYear());
+  const fecha = document.getElementById("dirApoFecha")?.value || new Date().toISOString().split("T")[0];
+  const registros = [];
+  document.querySelectorAll(".dir-apo-sel").forEach(sel => {
+    if (!sel.value) return;
+    const ci = sel.dataset.ci;
+    registros.push({
+      fecha, etapa,
+      grado: sel.dataset.grado || "",
+      seccion: sel.dataset.seccion || "",
+      turno: sel.dataset.turno || "",
+      ci_alumno: ci,
+      estado: sel.value,
+      monto: Number(document.getElementById(`dirApoMonto_${ci}`)?.value || 0),
+      observacion: (document.getElementById(`dirApoObs_${ci}`)?.value || "").trim()
+    });
+  });
+  if (!registros.length) return toast("⚠️ Seleccione al menos un estado de aporte.");
+  const btn = document.getElementById("btnDirGuardarAporte");
+  if (btn) btn.disabled = true;
+  toast("⏳ Guardando aportes en REGISTRO_APORTE...");
+  const res = await apiPostEscuela({ action: "guardarAporte", registros });
+  if (btn) btn.disabled = false;
+  if (res && res.status === "ok") {
+    toast(`✅ ${registros.length} aporte(s) guardado(s) en REGISTRO_APORTE`);
+    await sincronizarResumenDireccion360({ silencioso: true });
+    renderModuloSecundarioDireccion360(document.getElementById("appContent"), "aporte");
+  } else {
+    toast("❌ No se pudo guardar: " + ((res && res.mensaje) || "Intente nuevamente."));
+  }
+}
+
 function renderModuloSecundarioDireccion360(container, tabName) {
   const st = obtenerEstadoDireccion360();
   const titulos = {
     auditoria:       ["🕵️ Auditoría de notas", "Registro de cambios de calificaciones realizados por docentes."],
     uniforme:        ["👕 Control de uniforme", "Seguimiento diario institucional sin duplicados."],
-    aporte:          ["🤝 Aporte ACE", "Estado de cobro total, parcial o pendiente."],
+    aporte:          ["🤝 Aporte ACE (Exclusivo Dirección)", "Registro oficial de pago total, parcial o pendiente."],
     movimientos:     ["🎓 Movimientos", "Altas, bajas y pases de estudiantes."],
     comunicados_doc: ["📢 Comunicados docentes", "Envíos internos con acuse de lectura."],
     avisos_fam:      ["📣 Avisos a familias", "Comunicados generales para toda la comunidad."]
@@ -676,21 +770,52 @@ function renderModuloSecundarioDireccion360(container, tabName) {
   const esComunicado = tabName === "comunicados_doc" || tabName === "avisos_fam";
   const destForm = tabName === "comunicados_doc" ? "DOCENTES" : "FAMILIAS";
   const registros = esComunicado ? (st.comunicados || []) : (st[tabName] || []);
+  const hoy = new Date().toISOString().split("T")[0];
 
-  const formComunicado = esComunicado ? `
-    <div class="card" style="background:#F8FAFC">
-      <div class="card-title" style="font-size:14.5px">✍️ Nuevo ${tabName === "comunicados_doc" ? "comunicado interno" : "aviso a familias"}</div>
-      <input id="dirAvisoTitulo" class="input" placeholder="Título del aviso" style="margin:8px 0">
-      <textarea id="dirAvisoMensaje" class="textarea" placeholder="Escriba el mensaje completo..." style="margin-bottom:8px"></textarea>
-      <button type="button" class="btn btn-primary" onclick="dirPublicarComunicado_('${destForm}')">📤 Publicar ahora</button>
-    </div>
-  ` : "";
+  let bloqueFormulario = "";
+  if (esComunicado) {
+    bloqueFormulario = `
+      <div class="card" style="background:#F8FAFC">
+        <div class="card-title" style="font-size:14.5px">✍️ Nuevo ${tabName === "comunicados_doc" ? "comunicado interno" : "aviso a familias"}</div>
+        <input id="dirAvisoTitulo" class="input" placeholder="Título del aviso" style="margin:8px 0">
+        <textarea id="dirAvisoMensaje" class="textarea" placeholder="Escriba el mensaje completo..." style="margin-bottom:8px"></textarea>
+        <button type="button" class="btn btn-primary" onclick="dirPublicarComunicado_('${destForm}')">📤 Publicar ahora</button>
+      </div>
+    `;
+  } else if (tabName === "aporte") {
+    const cursos = dirAporteCursosDisponibles_();
+    bloqueFormulario = `
+      <div class="card" style="border-top:4px solid var(--green)">
+        <div class="card-title">🤝 Registrar Aporte Voluntario (ACE / Cooperadora)</div>
+        <div class="card-sub">Gestión exclusiva de Dirección. Las familias solo visualizan su estado en modo lectura.</div>
+        <div class="grid2" style="margin-bottom:10px">
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Concepto / Etapa</label>
+            <input id="dirApoEtapa" class="input" value="Cuota Anual ACE ${new Date().getFullYear()}">
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Fecha</label>
+            <input id="dirApoFecha" type="date" class="input" value="${hoy}">
+          </div>
+        </div>
+        <div style="margin-bottom:10px">
+          <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Filtrar por grado / curso</label>
+          <select id="dirApoCurso" class="select" onchange="dirRenderTablaAporteRegistro_()">
+            <option value="">-- Todos los estudiantes (${(st.alumnos || []).length}) --</option>
+            ${cursos.map(c => `<option value="${escapeHtml360(c.clave)}">${escapeHtml360(c.grado)} "${escapeHtml360(c.seccion)}" (${escapeHtml360(c.turno)})</option>`).join("")}
+          </select>
+        </div>
+        <div id="dirAporteAlumnosWrap"></div>
+        <button id="btnDirGuardarAporte" type="button" class="btn btn-success" style="width:100%;justify-content:center;margin-top:12px" onclick="dirGuardarAporte_()">💾 Guardar en REGISTRO_APORTE</button>
+      </div>
+    `;
+  }
 
-  container.innerHTML = formComunicado + `
+  container.innerHTML = bloqueFormulario + `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
         <div>
-          <div class="card-title" style="margin:0">${info[0]}</div>
+          <div class="card-title" style="margin:0">${tabName === "aporte" ? "📋 Historial de aportes registrados" : info[0]}</div>
           <div class="card-sub" style="margin:0">${info[1]}</div>
         </div>
         <button type="button" class="btn btn-ghost" onclick="sincronizarResumenDireccion360()">🔄 Sincronizar</button>
@@ -711,6 +836,10 @@ function renderModuloSecundarioDireccion360(container, tabName) {
       `}
     </div>
   `;
+
+  if (tabName === "aporte") {
+    dirRenderTablaAporteRegistro_();
+  }
 }
 
 function exportarAlumnosCsv360() {

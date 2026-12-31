@@ -97,11 +97,10 @@ function iniciarModuloDocente(data, opciones = {}) {
     { id: "notas",       ic: "📈", label: "Calificaciones",    sub: "Puntajes y Planilla MEC" },
     { id: "informes",    ic: "📄", label: "Informes",          sub: "Trimestrales" },
     { id: "uniforme",    ic: "👕", label: "Uniforme",          sub: "Control diario (sin duplicar)" },
-    { id: "aporte",      ic: "🤝", label: "Aporte ACE",        sub: "Pago total / parcial / pend." },
     { id: "whatsapp",    ic: "💬", label: "Aviso a familias",  sub: "Por WhatsApp" },
     { id: "mensajes",    ic: "✉️", label: "Mensajes",          sub: "Padres y encargados" },
     { id: "avisos",      ic: "📢", label: "Avisos Dirección",  sub: "Con acuse de lectura" },
-    { id: "recursos",    ic: "📚", label: "Cuadernillos MEC",  sub: "PDFs y plataformas" }
+    { id: "recursos",    ic: "📚", label: "Cuadernillos / Recursos", sub: "Agregar enlaces y PDFs" }
   ];
 
   const vistaInicial = (opciones && opciones.vista) ? opciones.vista : "panel";
@@ -453,32 +452,6 @@ function renderVistaDocente(sec) {
     `;
   }
 
-  if (sec === "aporte") {
-    c.innerHTML = selectorCursoHTML + `
-      <div class="card" style="border-top:4px solid var(--green)">
-        <div class="card-title">🤝 Registro de Aporte Voluntario (ACE / Cooperadora)</div>
-        <div class="grid2" style="margin-bottom:10px">
-          <input id="apoEtapa" class="input" value="Cuota Anual ACE ${new Date().getFullYear()}">
-          <input id="apoFecha" type="date" class="input" value="${hoy}">
-        </div>
-        <div class="table-wrap">
-          <table>
-            <tr><th>Estudiante</th><th style="width:155px">Estado ACE</th><th style="width:130px">Monto (Gs.)</th><th>Observación / Recibo</th></tr>
-            ${alumnos.map(al => `
-              <tr>
-                <td><b>${docEsc_(al.Apellidos_Nombres)}</b><br><small style="color:var(--muted)">CI: ${docEsc_(al.CI_Alumno)}</small></td>
-                <td><select class="select apo-sel" data-ci="${docEsc_(al.CI_Alumno)}" style="padding:7px 8px;font-size:12.5px"><option value="">-- Sin cambio --</option><option value="Pago Total">Pago Total</option><option value="Pago Parcial">Pago Parcial</option><option value="Pendiente">Pendiente</option></select></td>
-                <td><input id="apoMonto_${docEsc_(al.CI_Alumno)}" type="number" min="0" step="1000" class="input" placeholder="0" style="padding:7px 8px;font-size:12.5px"></td>
-                <td><input id="apoObs_${docEsc_(al.CI_Alumno)}" class="input" placeholder="Ej: Recibo N.º 125" style="padding:7px 8px;font-size:12.5px"></td>
-              </tr>
-            `).join("") || `<tr><td colspan="4" style="text-align:center;color:var(--muted)">No hay estudiantes activos.</td></tr>`}
-          </table>
-        </div>
-        <button type="button" class="btn btn-success" style="width:100%;justify-content:center;margin-top:12px" onclick="docGuardarAporte()" ${!alumnos.length ? "disabled" : ""}>💾 Guardar en REGISTRO_APORTE</button>
-      </div>
-    `;
-  }
-
   if (sec === "whatsapp") {
     c.innerHTML = selectorCursoHTML + `
       <div class="card">
@@ -517,7 +490,61 @@ function renderVistaDocente(sec) {
   }
 
   if (sec === "recursos") {
-    c.innerHTML = `<div class="card"><div class="card-title">📚 Cuadernillos del MEC, PDFs y Plataformas</div>${(APP.sesion.recursos || []).map(r => `<div class="list-item"><div style="flex:1"><b>${docEsc_(r.Titulo)}</b><br><small>${docEsc_(r.Grado_Curso)} · ${docEsc_(r.Materia)}</small></div><a href="${docEsc_(r.URL_Enlace)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">Abrir ${docEsc_(r.Tipo_Recurso)} ↗</a></div>`).join("") || "<small>Aún no hay recursos cargados.</small>"}</div>`;
+    const recursos = (APP.sesion && Array.isArray(APP.sesion.recursos)) ? APP.sesion.recursos : [];
+    const asigAct = DOC_CTX.asig || {};
+    c.innerHTML = selectorCursoHTML + `
+      <div class="card" style="border-top:4px solid var(--blue)">
+        <div class="card-title">➕ Agregar Cuadernillo, PDF o Enlace de Recurso</div>
+        <div class="card-sub">Comparta enlaces de Google Drive, cuadernillos MEC, videos educativos o plataformas con sus estudiantes y familias.</div>
+        <div class="grid2" style="margin-bottom:8px">
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Título del recurso / cuaderno</label>
+            <input id="recTitulo" class="input" placeholder="Ej: Cuadernillo de Matemática Unidad 3">
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Tipo</label>
+            <select id="recTipo" class="select">
+              <option value="CUADERNILLO">📚 Cuadernillo MEC / Guía</option>
+              <option value="PDF">📄 Documento PDF</option>
+              <option value="ENLACE">🔗 Enlace web / Drive</option>
+              <option value="VIDEO">🎬 Video educativo</option>
+              <option value="PLATAFORMA">💻 Plataforma interactiva</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid2" style="margin-bottom:8px">
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Grado / Curso</label>
+            <input id="recGrado" class="input" value="${docEsc_(asigAct.Grado_Curso || "TODOS")}">
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Materia</label>
+            <input id="recMateria" class="input" value="${docEsc_(asigAct.Materia || "GENERAL")}">
+          </div>
+        </div>
+        <div style="margin-bottom:10px">
+          <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Enlace (URL completa con https://)</label>
+          <input id="recUrl" type="url" class="input" placeholder="https://drive.google.com/... o https://...">
+        </div>
+        <button id="btnAgregarRecurso" type="button" class="btn btn-primary" onclick="docAgregarRecurso()">📤 Agregar recurso / cuadernillo</button>
+      </div>
+      <div class="card">
+        <div class="card-title">📚 Cuadernillos del MEC, PDFs y Enlaces publicados</div>
+        ${recursos.map((r, i) => `
+          <div class="list-item">
+            <div class="avatar">${r.Tipo_Recurso === "VIDEO" ? "🎬" : (r.Tipo_Recurso === "PDF" ? "📄" : (r.Tipo_Recurso === "ENLACE" ? "🔗" : "📚"))}</div>
+            <div style="flex:1;min-width:180px">
+              <b>${docEsc_(r.Titulo)}</b>
+              <br><small style="color:var(--muted)">${docEsc_(r.Grado_Curso)} · ${docEsc_(r.Materia)} · ${docEsc_(r.Tipo_Recurso || "ENLACE")}</small>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${/^https?:\/\//i.test(String(r.URL_Enlace || "").trim()) ? `<a href="${docEsc_(r.URL_Enlace)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">Abrir ↗</a>` : ""}
+              <button type="button" class="btn btn-ghost" style="color:#B91C1C" onclick="docEliminarRecurso(${i})">🗑️</button>
+            </div>
+          </div>
+        `).join("") || "<small style='color:var(--muted)'>Aún no hay recursos cargados.</small>"}
+      </div>
+    `;
   }
 }
 
@@ -1219,6 +1246,7 @@ function docAbrirModalCuaderno(tareaExistente) {
     <input id="cuadIdEdit" type="hidden" value="${docEsc_(tareaExistente ? tareaExistente.ID_Tarea : "")}">
     <input id="cuadTit" class="input" placeholder="Título" value="${docEsc_(tareaExistente ? tareaExistente.Titulo : "")}" style="margin:8px 0">
     <textarea id="cuadDesc" class="textarea" rows="3" placeholder="Consigna para el cuaderno..." style="margin-bottom:8px">${docEsc_(cfg.consigna || "")}</textarea>
+    <input id="cuadEnlace" type="url" class="input" placeholder="Enlace de apoyo / video / Drive (opcional, https://...)" value="${docEsc_(cfg.materialEnlace || "")}" style="margin-bottom:8px">
     <div class="grid2" style="margin-bottom:10px">
       <input id="cuadPts" type="number" min="1" class="input" value="${docEsc_(tareaExistente ? tareaExistente.Total_Puntos : 5)}">
       <input id="cuadVenc" type="date" class="input" value="${docEsc_(tareaExistente ? String(tareaExistente.Fecha_Vencimiento || "").slice(0, 10) : hoy)}">
@@ -1238,6 +1266,11 @@ async function docPublicarCuaderno() {
   const idEdit = (document.getElementById("cuadIdEdit")?.value || "").trim();
   if (!titulo) return toast("⚠️ Ingrese un título para la tarea.");
 
+  const enlace = (document.getElementById("cuadEnlace")?.value || "").trim();
+  if (enlace && !/^https?:\/\//i.test(enlace)) {
+    return toast("⚠️ El enlace debe comenzar con http:// o https://");
+  }
+
   const asig = DOC_CTX.asig;
   closeModal();
   toast("⏳ Guardando tarea de cuaderno...");
@@ -1251,7 +1284,10 @@ async function docPublicarCuaderno() {
     materia: asig.Materia,
     titulo,
     tipo_tarea: "CUADERNO",
-    consigna_preguntas: { consigna: document.getElementById("cuadDesc").value.trim() },
+    consigna_preguntas: {
+      consigna: document.getElementById("cuadDesc").value.trim(),
+      materialEnlace: enlace
+    },
     total_puntos: Number(document.getElementById("cuadPts").value) || 5,
     ci_docente: APP.sesion.usuario.ci
   });
@@ -1621,21 +1657,64 @@ function docRenderGrillaCotejo() {
   let inds = [];
   try { inds = JSON.parse(ev.Indicadores_JSON || ev.Indicadores || "[]"); } catch (e) {}
   const totalPts = Number(ev.Total_Puntos || inds.length || 10);
-  box.innerHTML = `
+  const califs = DOC_CTX.curso.calificaciones || [];
+
+  const leyendaHTML = `
+    <div style="background:#F8FAFC;border:1px solid #CBD5E1;border-left:4px solid var(--navy);border-radius:10px;padding:10px 14px;margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">
+        <b style="color:var(--navy);font-size:13px">📋 Referencia de Indicadores — ${docEsc_(ev.Titulo_Actividad)}</b>
+        <span class="pill pill-blue">Etapa ${docEsc_(ev.Etapa)} · ${totalPts} pts</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:6px;font-size:12px;color:#334155">
+        ${Array.from({ length: totalPts }, (_, i) => {
+          const txt = (inds[i] && inds[i].txt) ? inds[i].txt : `Indicador ${i + 1}`;
+          return `<div style="background:#fff;border:1px solid #E2E8F0;border-radius:8px;padding:5px 8px"><b style="color:var(--blue)">I${i + 1}:</b> ${docEsc_(txt)}</div>`;
+        }).join("")}
+      </div>
+    </div>
+  `;
+
+  box.innerHTML = leyendaHTML + `
     <div class="table-wrap">
       <table>
-        <tr><th>Estudiante</th>${Array.from({ length: totalPts }, (_, i) => `<th title="${docEsc_((inds[i] && inds[i].txt) || `Indicador ${i + 1}`)}">I${i + 1}</th>`).join("")}<th>Total</th></tr>
-        ${(DOC_CTX.curso.alumnos || []).map(al => `
-          <tr data-ci="${docEsc_(al.CI_Alumno)}">
-            <td><b>${docEsc_(al.Apellidos_Nombres)}</b></td>
-            ${Array.from({ length: totalPts }, () => `<td><input type="checkbox" class="cot-chk" data-ci="${docEsc_(al.CI_Alumno)}" onchange="docRecalcularFilaCotejo('${docEsc_(al.CI_Alumno)}')"></td>`).join("")}
-            <td><b id="cotTot_${docEsc_(al.CI_Alumno)}">0</b></td>
-          </tr>
-        `).join("")}
+        <tr>
+          <th>Estudiante</th>
+          ${Array.from({ length: totalPts }, (_, i) => {
+            const txt = (inds[i] && inds[i].txt) ? inds[i].txt : `Indicador ${i + 1}`;
+            return `<th style="text-align:center;min-width:44px" title="${docEsc_(txt)}">I${i + 1}</th>`;
+          }).join("")}
+          <th style="text-align:center">Total</th>
+        </tr>
+        ${(DOC_CTX.curso.alumnos || []).map(al => {
+          const ciRaw = String(al.CI_Alumno || "");
+          const ciLimpio = ciRaw.replace(/\D/g, "");
+          const calPrev = califs.find(c => String(c.ID_Eval).trim() === idEv && String(c.CI_Alumno).replace(/\D/g, "") === ciLimpio);
+          let det = {};
+          if (calPrev && (calPrev.Detalle_JSON || calPrev.Detalle)) {
+            try { det = JSON.parse(calPrev.Detalle_JSON || calPrev.Detalle || "{}"); } catch (e) {}
+          }
+          const checks = Array.from({ length: totalPts }, (_, i) => {
+            const key = "I" + (i + 1);
+            const marcado = Boolean(det[key] === true || det[key] === 1);
+            const txt = (inds[i] && inds[i].txt) ? inds[i].txt : `Indicador ${i + 1}`;
+            return `<td style="text-align:center"><input type="checkbox" class="cot-chk" data-ci="${docEsc_(ciRaw)}" data-ind="${key}" title="${docEsc_(key + ": " + txt)}" ${marcado ? "checked" : ""} onchange="docRecalcularFilaCotejo('${docEsc_(ciRaw)}')"></td>`;
+          });
+          const totPrev = Object.keys(det).length
+            ? Array.from({ length: totalPts }, (_, i) => (det["I" + (i + 1)] ? 1 : 0)).reduce((a, b) => a + b, 0)
+            : (calPrev && calPrev.Puntos_Logrados !== undefined ? calPrev.Puntos_Logrados : 0);
+          return `
+            <tr data-ci="${docEsc_(ciRaw)}">
+              <td><b>${docEsc_(al.Apellidos_Nombres)}</b><br><small style="color:var(--muted)">CI: ${docEsc_(ciRaw)}</small></td>
+              ${checks.join("")}
+              <td style="text-align:center"><b id="cotTot_${docEsc_(ciRaw)}">${docEsc_(totPrev)}</b></td>
+            </tr>
+          `;
+        }).join("")}
       </table>
     </div>
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
       <button type="button" class="btn btn-primary" onclick="docGuardarPuntajesCotejo()">💾 Guardar</button>
+      <button type="button" class="btn btn-ghost" onclick="docImprimirCotejoPDF()">🖨️ Generar PDF / Imprimir</button>
       <button type="button" class="btn btn-success" onclick="docAbrirModalVolcarOficial('COTEJO')">📤 Guardar en Planilla Oficial MEC</button>
     </div>
   `;
@@ -1648,13 +1727,97 @@ function docRecalcularFilaCotejo(ci) {
 
 async function docGuardarPuntajesCotejo() {
   const idEv = String(document.getElementById("selCotejoActivo")?.value || "").trim();
-  const notas = Array.from(document.querySelectorAll("#boxGrillaCotejo tr[data-ci]")).map(tr => ({
-    id_eval: idEv,
-    ci_alumno: tr.dataset.ci,
-    puntos_logrados: document.querySelectorAll(`.cot-chk[data-ci="${tr.dataset.ci}"]:checked`).length
-  }));
+  if (!idEv) return toast("⚠️ Seleccione una lista de cotejo.");
+  const notas = Array.from(document.querySelectorAll("#boxGrillaCotejo tr[data-ci]")).map(tr => {
+    const ci = tr.dataset.ci;
+    const detalle = {};
+    let total = 0;
+    document.querySelectorAll(`.cot-chk[data-ci="${ci}"]`).forEach(chk => {
+      const k = chk.dataset.ind || "";
+      if (k) detalle[k] = chk.checked;
+      if (chk.checked) total++;
+    });
+    return { id_eval: idEv, ci_alumno: ci, detalle, puntos_logrados: total };
+  });
   const res = await apiPostEscuela({ action: "guardarCalificaciones", notas });
-  docCheckOk_(res, "✅ Cotejo guardado");
+  if (docCheckOk_(res, "✅ Lista de cotejo guardada")) {
+    await cargarCursoDocente(DOC_CTX.idxCurso);
+    docRenderGrillaCotejo();
+  }
+}
+
+function docImprimirCotejoPDF() {
+  const idEv = String(document.getElementById("selCotejoActivo")?.value || "").trim();
+  if (!idEv) return toast("⚠️ Seleccione una lista de cotejo para generar el PDF.");
+  const ev = (DOC_CTX.curso.evaluaciones || []).find(x => String(x.ID_Eval).trim() === idEv);
+  if (!ev) return;
+  let inds = [];
+  try { inds = JSON.parse(ev.Indicadores_JSON || ev.Indicadores || "[]"); } catch (e) {}
+  const totalPts = Number(ev.Total_Puntos || inds.length || 10);
+  const asig = DOC_CTX.asig || {};
+  const escNombre = (APP.escuela && APP.escuela.nombre) || "Institución Educativa";
+  const escCiudad = (APP.escuela && APP.escuela.ciudad) || "Paraguay";
+  const fechaEv = String(ev.Fecha || new Date().toISOString().split("T")[0]).slice(0, 10);
+
+  const filasAl = (DOC_CTX.curso.alumnos || []).map((al, idx) => {
+    const ci = String(al.CI_Alumno || "");
+    const chks = Array.from(document.querySelectorAll(`.cot-chk[data-ci="${ci}"]`));
+    let sum = 0;
+    const celdas = Array.from({ length: totalPts }, (_, i) => {
+      const ok = chks[i] ? chks[i].checked : false;
+      if (ok) sum++;
+      return `<td style="text-align:center;font-weight:bold;color:${ok ? '#166534' : '#94A3B8'}">${ok ? "L" : "—"}</td>`;
+    }).join("");
+    return `<tr>
+      <td style="text-align:center">${idx + 1}</td>
+      <td><b>${docEsc_(al.Apellidos_Nombres)}</b></td>
+      <td style="text-align:center">${docEsc_(ci)}</td>
+      ${celdas}
+      <td style="text-align:center;font-weight:800">${sum} / ${totalPts}</td>
+    </tr>`;
+  }).join("");
+
+  const win = window.open("", "_blank", "width=1024,height=740");
+  if (!win) return toast("⚠️ Permita ventanas emergentes para generar el PDF.");
+  win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
+    <title>Lista de Cotejo — ${docEsc_(ev.Titulo_Actividad)}</title>
+    <style>
+      body{font-family:Arial,Helvetica,sans-serif;color:#0F172A;margin:20px;font-size:11.5px}
+      .hdr{text-align:center;border-bottom:2px solid #0F2A54;padding-bottom:8px;margin-bottom:12px}
+      .hdr h2{margin:0;font-size:13px;color:#0F2A54;text-transform:uppercase}
+      .hdr h1{margin:4px 0;font-size:18px}
+      .meta{width:100%;border-collapse:collapse;margin-bottom:10px}
+      .meta td{border:1px solid #CBD5E1;padding:5px 8px}
+      .inds{background:#F8FAFC;border:1px solid #94A3B8;padding:8px 12px;margin-bottom:12px}
+      .inds ol{margin:4px 0 0 18px;padding:0;columns:2;column-gap:24px}
+      .inds li{margin-bottom:3px;font-size:11px}
+      table.grid{width:100%;border-collapse:collapse}
+      table.grid th{background:#0F2A54;color:#fff;padding:6px 4px;border:1px solid #0F2A54;font-size:10.5px}
+      table.grid td{border:1px solid #94A3B8;padding:5px 4px}
+      .firmas{display:flex;justify-content:space-between;margin-top:42px;padding:0 40px;text-align:center}
+      .fb{width:220px;border-top:1px solid #334155;padding-top:5px}
+      @media print{@page{size:A4 landscape;margin:12mm}.no-print{display:none!important}}
+    </style></head><body>
+    <div class="no-print" style="text-align:right;margin-bottom:10px">
+      <button onclick="window.print()" style="background:#059669;color:#fff;border:none;padding:9px 16px;border-radius:8px;font-weight:bold;cursor:pointer">🖨️ Guardar como PDF / Imprimir</button>
+    </div>
+    <div class="hdr">
+      <h2>${docEsc_(escNombre)} — ${docEsc_(escCiudad)}</h2>
+      <h1>LISTA DE COTEJO — ${docEsc_(ev.Titulo_Actividad)}</h1>
+      <div><b>Materia:</b> ${docEsc_(asig.Materia || "")} · <b>Grado/Curso:</b> ${docEsc_(asig.Grado_Curso || "")} "${docEsc_(asig.Seccion || "")}" (${docEsc_(asig.Turno || "")}) · <b>Etapa:</b> ${docEsc_(ev.Etapa)} · <b>Fecha:</b> ${docEsc_(fechaEv)}</div>
+    </div>
+    <div class="inds">
+      <b>Indicadores evaluados (L = Logrado · — = No logrado / Pendiente):</b>
+      <ol>${Array.from({ length: totalPts }, (_, i) => `<li>${docEsc_((inds[i] && inds[i].txt) ? inds[i].txt : "Indicador " + (i + 1))}</li>`).join("")}</ol>
+    </div>
+    <table class="grid">
+      <thead><tr><th>#</th><th style="text-align:left">Estudiante</th><th>C.I.</th>${Array.from({ length: totalPts }, (_, i) => `<th>I${i + 1}</th>`).join("")}<th>Total</th></tr></thead>
+      <tbody>${filasAl}</tbody>
+    </table>
+    <div class="firmas"><div class="fb">Firma del / de la Docente</div><div class="fb">Sello Institucional</div><div class="fb">Dirección</div></div>
+    <script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script>
+  </body></html>`);
+  win.document.close();
 }
 
 function docRenderNotas() {
@@ -1718,24 +1881,43 @@ async function docGuardarUniforme() {
   docCheckOk_(res, "✅ Uniforme guardado");
 }
 
-async function docGuardarAporte() {
-  const etapa = (document.getElementById("apoEtapa")?.value || "").trim() || ("ACE_" + new Date().getFullYear());
-  const fecha = document.getElementById("apoFecha")?.value || new Date().toISOString().split("T")[0];
-  const registros = [];
-  document.querySelectorAll(".apo-sel").forEach(s => {
-    if (!s.value) return;
-    const ci = s.dataset.ci;
-    registros.push({
-      fecha, etapa,
-      grado: DOC_CTX.asig.Grado_Curso, seccion: DOC_CTX.asig.Seccion, turno: DOC_CTX.asig.Turno,
-      ci_alumno: ci, estado: s.value,
-      monto: Number(document.getElementById(`apoMonto_${ci}`)?.value || 0),
-      observacion: (document.getElementById(`apoObs_${ci}`)?.value || "").trim()
-    });
+async function docAgregarRecurso() {
+  const titulo = (document.getElementById("recTitulo")?.value || "").trim();
+  const tipo_recurso = (document.getElementById("recTipo")?.value || "ENLACE").trim();
+  const grado = (document.getElementById("recGrado")?.value || "TODOS").trim();
+  const materia = (document.getElementById("recMateria")?.value || "GENERAL").trim();
+  const url_enlace = (document.getElementById("recUrl")?.value || "").trim();
+  if (!titulo || !url_enlace) return toast("⚠️ Complete el título y el enlace del recurso.");
+  if (!/^https?:\/\//i.test(url_enlace)) return toast("⚠️ El enlace debe comenzar con http:// o https://");
+
+  const btn = document.getElementById("btnAgregarRecurso");
+  if (btn) btn.disabled = true;
+  toast("⏳ Publicando recurso / cuadernillo...");
+  const res = await apiPostEscuela({
+    action: "agregarRecurso",
+    titulo, tipo_recurso, grado, materia, url_enlace,
+    ci_docente: APP.sesion.usuario.ci
   });
-  if (!registros.length) return toast("⚠️ Seleccione al menos un estado.");
-  const res = await apiPostEscuela({ action: "guardarAporte", registros });
-  docCheckOk_(res, "✅ Aporte ACE guardado");
+  if (btn) btn.disabled = false;
+  if (docCheckOk_(res, "✅ Recurso agregado y visible para estudiantes y familias")) {
+    if (Array.isArray(res.recursos)) APP.sesion.recursos = res.recursos;
+    renderVistaDocente("recursos");
+  }
+}
+
+async function docEliminarRecurso(idx) {
+  const r = (APP.sesion && APP.sesion.recursos) ? APP.sesion.recursos[idx] : null;
+  if (!r) return;
+  if (!confirm(`¿Eliminar el recurso "${r.Titulo || ""}"?`)) return;
+  const res = await apiPostEscuela({
+    action: "eliminarRecurso",
+    id_recurso: r.ID_Recurso || "",
+    url_enlace: r.URL_Enlace || ""
+  });
+  if (docCheckOk_(res, "🗑️ Recurso eliminado")) {
+    if (Array.isArray(res.recursos)) APP.sesion.recursos = res.recursos;
+    renderVistaDocente("recursos");
+  }
 }
 
 function docAbrirWspIdx(idx) {

@@ -218,7 +218,8 @@ function renderVistaFamilia(sec) {
         <div class="card-title">⚡ Accesos rápidos</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn btn-primary" onclick="seleccionarMenu('tareas')">✨ ${esPadre ? "Supervisar tareas (" + pendientes.length + " pend.)" : "Ver evaluaciones (" + pendientes.length + ")"}</button>
-          <button type="button" class="btn btn-success" onclick="seleccionarMenu('notas')">📊 Boletín Planilla Oficial MEC</button>
+          <button type="button" class="btn btn-success" onclick="seleccionarMenu('notas')">📊 Boletín Oficial MEC</button>
+          ${cantMatOficial > 0 ? `<button type="button" class="btn btn-primary" onclick="famImprimirLibretaPDF()">🖨️ Imprimir Libreta MEC (PDF)</button>` : ""}
           ${esPadre ? `<button type="button" class="btn btn-amber" onclick="seleccionarMenu('aporte')">🤝 Ver Aporte ACE</button>` : ""}
           ${esPadre ? `<button type="button" class="btn btn-ghost" onclick="seleccionarMenu('mensajes')">✉️ Escribir al docente</button>` : ""}
         </div>
@@ -398,6 +399,7 @@ function renderVistaFamilia(sec) {
         `;
       }
 
+      const enlaceCuad = famUrlSegura_(cfg.materialEnlace);
       return `
         <div class="card" style="border-left:5px solid var(--blue)">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">
@@ -409,6 +411,7 @@ function renderVistaFamilia(sec) {
           </div>
           <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:12px;font-size:13.5px;margin-bottom:12px;line-height:1.5">
             <b>Consigna:</b> ${famEsc_(cfg.consigna || "Realice la actividad en su cuaderno y adjunte una fotografía clara.")}
+            ${enlaceCuad ? `<div style="margin-top:8px"><a href="${famEsc_(enlaceCuad)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost" style="padding:5px 10px;font-size:12px">🔗 Abrir enlace de apoyo ↗</a></div>` : ""}
           </div>
           <label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px">📸 Seleccionar fotografía de la tarea realizada:</label>
           <input type="file" id="foto_${famEsc_(idTar)}" accept="image/*" capture="environment" class="input" style="margin-bottom:10px">
@@ -471,6 +474,12 @@ function renderVistaFamilia(sec) {
         ${mec.observacion ? `
           <div style="margin-top:10px;background:#F8FAFC;border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12.5px">
             <b>Observación:</b> ${famEsc_(mec.observacion)}
+          </div>
+        ` : ""}
+        ${!(mec.materias || []).length ? `
+          <div style="margin-top:10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:10px;font-size:12px;color:#78350F">
+            ℹ️ No se detectaron filas de materias en <b>${famEsc_(mec.hojaUsada || "CONSULTA ALUMNOA")}</b>
+            ${mec.celdaCI ? ` (celda de búsqueda CI: <b>${famEsc_(mec.celdaCI)}</b>)` : ""}. Verifique que la hoja tenga el encabezado <b>MATERIA</b> y la cédula <b>${famEsc_(al.CI_Alumno)}</b> cargada en la planilla oficial.
           </div>
         ` : ""}
       </div>
@@ -635,6 +644,16 @@ async function famActualizarPlanillaNotas() {
   await recargarDatosApp();
 }
 
+function famDescargarLibretaHTML_(htmlCompleto, nombreAl) {
+  try {
+    const blob = new Blob([htmlCompleto], { type: "text/html;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "Libreta_MEC_" + String(nombreAl || "Estudiante").replace(/[^a-zA-Z0-9_-]+/g, "_") + ".html";
+    a.click();
+  } catch (e) {}
+}
+
 function famImprimirLibretaPDF() {
   const s = APP.sesion || {};
   const al = s.alumno || {};
@@ -650,10 +669,6 @@ function famImprimirLibretaPDF() {
 
   const valCelda = (v, def) => (v !== null && v !== undefined && String(v) !== "") ? famEsc_(v) : def;
   const fechaHoy = new Date().toLocaleDateString("es-PY", { day: "2-digit", month: "2-digit", year: "numeric" });
-  const win = window.open("", "_blank", "width=900,height=720");
-  if (!win) {
-    return toast("⚠️ Permita las ventanas emergentes en su navegador para imprimir la libreta.");
-  }
 
   const filasHTML = materias.map((m, idx) => `
     <tr style="background:${idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC'}">
@@ -667,7 +682,7 @@ function famImprimirLibretaPDF() {
     </tr>
   `).join("");
 
-  win.document.write(`
+  const htmlDoc = `
     <!DOCTYPE html>
     <html lang="es">
     <head>
@@ -752,7 +767,15 @@ function famImprimirLibretaPDF() {
       <\/script>
     </body>
     </html>
-  `);
+  `;
+
+  const win = window.open("", "_blank", "width=900,height=720");
+  if (!win) {
+    toast("⚠️ Ventana emergente bloqueada: descargando libreta para abrir e imprimir...");
+    famDescargarLibretaHTML_(htmlDoc, al.Apellidos_Nombres);
+    return;
+  }
+  win.document.write(htmlDoc);
   win.document.close();
 }
 
