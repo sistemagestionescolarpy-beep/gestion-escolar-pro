@@ -331,7 +331,10 @@ function renderCursosYPlanillas360(container) {
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
         <div class="card-title" style="margin:0">✅ Planillas oficiales conectadas</div>
-        <button type="button" class="btn btn-ghost" onclick="sincronizarResumenDireccion360()">🔄 Actualizar desde servidor</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-success" onclick="importarAlumnosDesdePlanillas360()">📥 Importar alumnos de todas</button>
+          <button type="button" class="btn btn-ghost" onclick="sincronizarResumenDireccion360()">🔄 Actualizar desde servidor</button>
+        </div>
       </div>
       <div id="listaPlanillasConectadas360">${renderListaPlanillas360(st.planillas)}</div>
     </div>
@@ -358,7 +361,10 @@ function renderListaPlanillas360(lista) {
         <b>${escapeHtml360(p.gradoCurso || p.Grado_Curso || "")} · Sección ${escapeHtml360(p.seccion || p.Seccion || "")} (${escapeHtml360(p.turno || p.Turno || "")})</b>
         <div style="font-size:12px;color:var(--muted)">ID: ${escapeHtml360(p.sheetId || p.ID_Sheet || "")}${(p.hoja || p.Hoja_Nomina) ? " · Hoja: " + escapeHtml360(p.hoja || p.Hoja_Nomina) : ""}</div>
       </div>
-      <button type="button" class="btn btn-ghost" onclick="eliminarPlanilla360(${idx})">Quitar de vista</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-success" style="padding:7px 11px;font-size:12px" onclick="importarAlumnosDesdePlanillas360(${idx})">📥 Importar alumnos</button>
+        <button type="button" class="btn btn-ghost" style="padding:7px 11px;font-size:12px" onclick="eliminarPlanilla360(${idx})">Quitar de vista</button>
+      </div>
     </div>
   `).join("");
 }
@@ -473,6 +479,52 @@ function dirActualizarTablaAlumnosDom_() {
   `;
 }
 
+async function importarAlumnosDesdePlanillas360(idxPlanilla) {
+  const st = obtenerEstadoDireccion360();
+  const payload = { action: "importarAlumnosDesdePlanillas" };
+  let etiqueta = "todas las planillas vinculadas";
+
+  if (typeof idxPlanilla === "number" && st.planillas[idxPlanilla]) {
+    const p = st.planillas[idxPlanilla];
+    payload.sheetId = p.sheetId || p.ID_Sheet || "";
+    payload.gradoCurso = p.gradoCurso || p.Grado_Curso || "";
+    payload.seccion = p.seccion || p.Seccion || "";
+    payload.turno = p.turno || p.Turno || "";
+    payload.hoja = p.hoja || p.Hoja_Nomina || "";
+    etiqueta = `${payload.gradoCurso} "${payload.seccion}" (${payload.turno})`;
+  }
+
+  toast(`⏳ Importando estudiantes desde ${etiqueta}...`);
+  const res = await apiPostEscuela(payload);
+  if (res && res.status === "ok") {
+    if (Array.isArray(res.alumnos)) st.alumnos = res.alumnos;
+    const detHTML = (res.detalle || []).map(d =>
+      d.ok
+        ? `<div style="font-size:12px;margin-top:4px">✅ <b>${escapeHtml360(d.planilla)}</b> (hoja <i>${escapeHtml360(d.hoja)}</i>): <b>${d.agregados}</b> nuevo(s), ${d.yaExistentes} ya existían (total detectados: ${d.detectados}).</div>`
+        : `<div style="font-size:12px;margin-top:4px;color:#991B1B">❌ <b>${escapeHtml360(d.planilla)}</b>: ${escapeHtml360(d.error)}</div>`
+    ).join("");
+
+    openModal(`
+      <h3 style="color:var(--navy);margin-bottom:6px">📥 Importación de alumnos completada</h3>
+      <div class="mini-alert mini-alert-green" style="margin-top:4px">
+        <b>${res.agregados}</b> estudiante(s) nuevo(s) agregado(s) a <b>ALUMNOS</b> · <b>${res.yaExistentes}</b> ya estaban registrados (sin duplicar ni modificar sus PINes o WhatsApp).
+      </div>
+      ${detHTML}
+      <p style="font-size:11.5px;color:var(--muted);margin-top:10px">
+        🔑 Los alumnos nuevos se crean con <b>Estado = ACTIVO</b> y <b>PIN inicial = últimos 4 dígitos de su C.I.</b>
+      </p>
+      <div style="display:flex;justify-content:flex-end;margin-top:12px">
+        <button type="button" class="btn btn-primary" onclick="closeModal()">Listo</button>
+      </div>
+    `);
+
+    if (st.tab === "alumnos") renderAlumnosDireccion360(document.getElementById("appContent"));
+    else if (st.tab === "panel") renderPanelDireccion360(document.getElementById("appContent"));
+  } else {
+    toast("❌ No se pudo importar: " + ((res && res.mensaje) || "Verifique permisos de las planillas."));
+  }
+}
+
 function renderAlumnosDireccion360(container) {
   const st = obtenerEstadoDireccion360();
   container.innerHTML = `
@@ -483,6 +535,7 @@ function renderAlumnosDireccion360(container) {
           <div id="dirAlumnosCount" class="card-sub" style="margin:0">${dirFiltrarAlumnosLista_().length} registros totales</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-primary" onclick="importarAlumnosDesdePlanillas360()">📥 Importar desde planillas oficiales</button>
           <button type="button" class="btn btn-ghost" onclick="sincronizarResumenDireccion360()">🔄 Sincronizar</button>
           <button type="button" class="btn btn-success" onclick="exportarAlumnosCsv360()">📥 Exportar Excel</button>
         </div>
