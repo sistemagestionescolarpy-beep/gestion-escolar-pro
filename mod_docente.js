@@ -308,6 +308,7 @@ function renderVistaDocente(sec) {
         <div id="nrBannerCol" style="display:none;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;color:#1E3A8A"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
           <button type="button" class="btn btn-primary" onclick="docAbrirModalCargarActuales()">👁️ Cargar notas actuales</button>
+          <button type="button" class="btn btn-ghost" onclick="docAbrirTablaCompletaMEC_()">📊 Ver tabla completa MEC</button>
           <button type="button" class="btn btn-success" onclick="docAbrirModalVolcarOficial('RAPIDA')">📤 Guardar en Planilla Oficial MEC (ACT/PROY)</button>
           <button type="button" class="btn btn-ghost" onclick="docCompletarVaciosCero()">0️⃣ Completar vacíos con 0</button>
         </div>
@@ -465,6 +466,7 @@ function renderVistaDocente(sec) {
         <div id="boxGrillaNotas"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
           <button type="button" class="btn btn-primary" onclick="docGuardarNotas()">💾 Guardar en App</button>
+          <button type="button" class="btn btn-ghost" onclick="docAbrirTablaCompletaMEC_()">📊 Ver tabla completa MEC</button>
           <button type="button" class="btn btn-success" onclick="docAbrirModalVolcarOficial('EVAL')">📤 Escribir directo en Planilla Oficial MEC (ACT/PROY)</button>
         </div>
       </div>
@@ -2021,6 +2023,147 @@ async function docConfirmarAviso(idAviso, btn) {
   if (docCheckOk_(res, "✓ Lectura confirmada")) {
     btn.outerHTML = `<span class="pill pill-green">✓ Leído</span>`;
   }
+}
+
+async function docAbrirTablaCompletaMEC_(etapaParam, mostrarDetalle) {
+  const asig = DOC_CTX.asig;
+  if (!asig) return toast("⚠️ Seleccione un curso y materia primero.");
+  const etapa = (etapaParam === "E1" || etapaParam === "E2") ? etapaParam : docGetEtapaActiva_();
+  const verDet = Boolean(mostrarDetalle);
+
+  openModal(`
+    <h3 style="color:var(--navy);margin:0 0 8px">📊 Tabla Completa MEC — ${docEsc_(asig.Materia)}</h3>
+    <div class="mini-alert mini-alert-blue">⏳ Leyendo planilla oficial de <b>${docEsc_(asig.Grado_Curso)} "${docEsc_(asig.Seccion)}" (${docEsc_(asig.Turno)})</b> — Etapa <b>${docEsc_(etapa)}</b>...</div>
+  `);
+
+  try {
+    const q = `action=getResumenPlanillaOficial&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&etapa=${encodeURIComponent(etapa)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
+    const res = await fetch(`${APP.escuela.urlScript}?${q}`, { redirect: "follow" });
+    const data = await res.json();
+    if (!data || data.status !== "ok") {
+      openModal(`
+        <h3 style="color:var(--navy);margin:0 0 8px">📊 Tabla Completa MEC</h3>
+        <div class="mini-alert mini-alert-red">❌ ${docEsc_((data && data.mensaje) || "No se pudo leer la planilla oficial. Verifique que esté vinculada y que haya actualizado CLIENTE_Codigo.gs.")}</div>
+        <div style="display:flex;justify-content:flex-end;margin-top:10px"><button type="button" class="btn btn-ghost" onclick="closeModal()">Cerrar</button></div>
+      `);
+      return;
+    }
+
+    window.DOC_TABLA_MEC_CACHE = data;
+    docRenderTablaCompletaMEC_(verDet);
+  } catch (e) {
+    openModal(`
+      <h3 style="color:var(--navy);margin:0 0 8px">📊 Tabla Completa MEC</h3>
+      <div class="mini-alert mini-alert-red">⚠️ Error de conexión: ${docEsc_(e.message || e)}</div>
+      <div style="display:flex;justify-content:flex-end;margin-top:10px"><button type="button" class="btn btn-ghost" onclick="closeModal()">Cerrar</button></div>
+    `);
+  }
+}
+
+function docRenderTablaCompletaMEC_(verDetalle) {
+  const data = window.DOC_TABLA_MEC_CACHE;
+  if (!data) return;
+  const rn = data.resumenNotas || {};
+  const colsDet = Array.isArray(data.colsDetalle) ? data.colsDetalle : [];
+  const filas = Array.isArray(data.filas) ? data.filas : [];
+  const safeSheetUrl = /^https:\/\/docs\.google\.com\/spreadsheets\//i.test(String(data.sheetUrl || "")) ? data.sheetUrl : "";
+
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <div>
+        <h3 style="color:var(--navy);margin:0">📊 Planilla Oficial MEC (Solo lectura)</h3>
+        <div style="font-size:12px;color:var(--muted)">
+          <b>${docEsc_(data.nombrePlanilla || "")}</b> · Pestaña: <b>${docEsc_(data.hoja || "")}</b> · Etapa: <b>${docEsc_(data.etapa || "E1")}</b>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn ${data.etapa === "E1" ? "btn-primary" : "btn-ghost"}" style="padding:5px 10px;font-size:12px" onclick="docAbrirTablaCompletaMEC_('E1', ${verDetalle ? "true" : "false"})">E1</button>
+        <button type="button" class="btn ${data.etapa === "E2" ? "btn-primary" : "btn-ghost"}" style="padding:5px 10px;font-size:12px" onclick="docAbrirTablaCompletaMEC_('E2', ${verDetalle ? "true" : "false"})">E2</button>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:12px">
+      <span class="pill pill-gray">Total: <b>${rn.total || 0}</b></span>
+      <span class="pill pill-green">Aprobados (2–5): <b>${rn.aprobados || 0}</b></span>
+      <span class="pill pill-red">1: <b>${rn["1"] || 0}</b></span>
+      <span class="pill pill-amber">2: <b>${rn["2"] || 0}</b></span>
+      <span class="pill pill-blue">3: <b>${rn["3"] || 0}</b></span>
+      <span class="pill pill-blue">4: <b>${rn["4"] || 0}</b></span>
+      <span class="pill pill-green">5: <b>${rn["5"] || 0}</b></span>
+    </div>
+
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+      ${colsDet.length ? `<button type="button" class="btn btn-ghost" style="padding:6px 10px;font-size:12px" onclick="docRenderTablaCompletaMEC_(${verDetalle ? "false" : "true"})">${verDetalle ? "➖ Vista resumida" : "➕ Ver columnas ACT/PROY (" + colsDet.length + ")"}</button>` : ""}
+      <button type="button" class="btn btn-ghost" style="padding:6px 10px;font-size:12px" onclick="docAbrirTablaCompletaMEC_('${docEsc_(data.etapa)}', ${verDetalle ? "true" : "false"})">🔄 Actualizar</button>
+      <button type="button" class="btn btn-ghost" style="padding:6px 10px;font-size:12px" onclick="docImprimirTablaCompletaMEC_()">🖨️ Imprimir</button>
+      ${safeSheetUrl ? `<a href="${docEsc_(safeSheetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="padding:6px 10px;font-size:12px">📊 Abrir hoja (Solo lectura) ↗</a>` : ""}
+    </div>
+
+    <div class="table-wrap" style="max-height:420px;overflow:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Estudiante</th>
+            <th>C.I.</th>
+            <th style="text-align:center;background:#1E3A8A">CALIF</th>
+            <th style="text-align:center">Cap. PC</th>
+            <th style="text-align:center">Proy. PC</th>
+            <th style="text-align:center">Cap. PT</th>
+            <th style="text-align:center">Proy. PT</th>
+            <th style="text-align:center">Total PC</th>
+            ${verDetalle ? colsDet.map(cd => `<th style="text-align:center;font-size:10.5px" title="${docEsc_(cd.label)}">${docEsc_(cd.colLetra)}${cd.maxPt ? "<br><small>(" + docEsc_(cd.maxPt) + ")</small>" : ""}</th>`).join("") : ""}
+          </tr>
+        </thead>
+        <tbody>
+          ${filas.map(f => {
+            const nNum = Number(f.calif);
+            const pillCls = f.calif !== "" && !isNaN(nNum) ? (nNum >= 2 ? "pill-green" : "pill-red") : "pill-gray";
+            return `
+              <tr>
+                <td>${docEsc_(f.n)}</td>
+                <td><b>${docEsc_(f.nombre)}</b></td>
+                <td>${docEsc_(f.ci)}</td>
+                <td style="text-align:center"><span class="pill ${pillCls}" style="font-weight:800">${docEsc_(f.calif || "—")}</span></td>
+                <td style="text-align:center">${docEsc_(f.capPC)}</td>
+                <td style="text-align:center">${docEsc_(f.proyPC)}</td>
+                <td style="text-align:center">${docEsc_(f.capPT)}</td>
+                <td style="text-align:center">${docEsc_(f.proyPT)}</td>
+                <td style="text-align:center"><b>${docEsc_(f.totalPC)}</b></td>
+                ${verDetalle ? colsDet.map(cd => `<td style="text-align:center">${docEsc_((f.detalle && f.detalle[cd.colLetra]) || "")}</td>`).join("") : ""}
+              </tr>
+            `;
+          }).join("") || `<tr><td colspan="9" style="text-align:center;color:var(--muted)">Sin alumnos cargados en esta pestaña.</td></tr>`}
+        </tbody>
+      </table>
+    </div>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px">
+      <button type="button" class="btn btn-ghost" onclick="closeModal()">Cerrar</button>
+    </div>
+  `);
+}
+
+function docImprimirTablaCompletaMEC_() {
+  const data = window.DOC_TABLA_MEC_CACHE;
+  if (!data || !Array.isArray(data.filas)) return;
+  const asig = DOC_CTX.asig || {};
+  const escNombre = (APP.escuela && APP.escuela.nombre) || "Institución Educativa";
+  const win = window.open("", "_blank", "width=1024,height=740");
+  if (!win) return toast("⚠️ Permita ventanas emergentes para imprimir.");
+  win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Planilla ${docEsc_(data.hoja)}</title>
+    <style>body{font-family:Arial,sans-serif;color:#0F172A;margin:18px;font-size:11px}h1{margin:2px 0;font-size:17px;color:#0F2A54}table{width:100%;border-collapse:collapse;margin-top:10px}th{background:#0F2A54;color:#fff;padding:6px 4px;border:1px solid #0F2A54}td{border:1px solid #94A3B8;padding:4px 6px}@media print{.no-print{display:none!important}@page{size:A4 landscape;margin:10mm}}</style>
+    </head><body>
+    <div class="no-print" style="text-align:right;margin-bottom:8px"><button onclick="window.print()" style="padding:8px 14px;background:#059669;color:#fff;border:none;border-radius:6px;font-weight:bold;cursor:pointer">🖨️ Guardar PDF / Imprimir</button></div>
+    <div style="text-align:center;border-bottom:2px solid #0F2A54;padding-bottom:6px">
+      <div style="font-size:11px;color:#475569">${docEsc_(escNombre)}</div>
+      <h1>RESUMEN DE PLANILLA OFICIAL — ${docEsc_(data.hoja)} (${docEsc_(data.etapa)})</h1>
+      <div>${docEsc_(asig.Grado_Curso || "")} "${docEsc_(asig.Seccion || "")}" · Turno ${docEsc_(asig.Turno || "")} · Total: ${data.resumenNotas?.total || 0} · Aprobados: ${data.resumenNotas?.aprobados || 0}</div>
+    </div>
+    <table><thead><tr><th>#</th><th style="text-align:left">Estudiante</th><th>C.I.</th><th>CALIF</th><th>Cap. PC</th><th>Proy. PC</th><th>Cap. PT</th><th>Proy. PT</th><th>Total PC</th></tr></thead>
+    <tbody>${data.filas.map(f => `<tr><td style="text-align:center">${docEsc_(f.n)}</td><td><b>${docEsc_(f.nombre)}</b></td><td style="text-align:center">${docEsc_(f.ci)}</td><td style="text-align:center;font-weight:800">${docEsc_(f.calif || "—")}</td><td style="text-align:center">${docEsc_(f.capPC)}</td><td style="text-align:center">${docEsc_(f.proyPC)}</td><td style="text-align:center">${docEsc_(f.capPT)}</td><td style="text-align:center">${docEsc_(f.proyPT)}</td><td style="text-align:center"><b>${docEsc_(f.totalPC)}</b></td></tr>`).join("")}</tbody></table>
+    <script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script>
+  </body></html>`);
+  win.document.close();
 }
 
 window.docResetCtx_ = docResetCtx_;

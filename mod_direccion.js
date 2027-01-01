@@ -635,6 +635,136 @@ async function importarAlumnosDesdePlanillas360(idxPlanilla) {
   }
 }
 
+function dirAbrirModalAgregarAlumno() {
+  const st = obtenerEstadoDireccion360();
+  const esc = dirGetEscuela_();
+  const turnos = Array.isArray(esc.turnos) && esc.turnos.length
+    ? esc.turnos
+    : (typeof esc.turnos === "string" && esc.turnos.trim()
+        ? esc.turnos.split(",").map(s => s.trim()).filter(Boolean)
+        : ["Mañana", "Tarde"]);
+
+  // Priorizar grados de las planillas vinculadas + catálogo completo
+  const setGrados = new Set();
+  (st.planillas || []).forEach(p => {
+    const g = String(p.gradoCurso || p.Grado_Curso || "").trim();
+    if (g) setGrados.add(g);
+  });
+  Object.keys(CATALOGO_GRADOS_360).forEach(k => CATALOGO_GRADOS_360[k].forEach(g => setGrados.add(g)));
+  const grados = Array.from(setGrados);
+
+  const pl0 = (st.planillas && st.planillas[0]) || {};
+  const gDef = String(pl0.gradoCurso || pl0.Grado_Curso || grados[0] || "").trim();
+  const sDef = String(pl0.seccion || pl0.Seccion || "A").trim();
+  const tDef = String(pl0.turno || pl0.Turno || turnos[0] || "Mañana").trim();
+  if (tDef && !turnos.includes(tDef)) turnos.push(tDef);
+
+  openModal(`
+    <h3 style="color:var(--navy);margin:0 0 4px">➕ Agregar o Reingresar Estudiante</h3>
+    <p style="font-size:12px;color:var(--muted);margin:0 0 10px">
+      Se guarda en <b>ALUMNOS</b> y se escribe automáticamente en la <b>primera fila libre</b> de la planilla MEC del curso. Si ya estuvo antes, se reactiva sin duplicar ni perder su historial.
+    </p>
+    <div class="grid2" style="margin-bottom:8px">
+      <div>
+        <label style="font-size:11.5px;font-weight:700;color:var(--muted)">C.I. (sin puntos) *</label>
+        <input id="addAlCi" class="input" inputmode="numeric" placeholder="Ej: 8320947">
+      </div>
+      <div>
+        <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Apellidos y Nombres *</label>
+        <input id="addAlNombre" class="input" placeholder="Ej: GÓMEZ PÉREZ, JUAN">
+      </div>
+    </div>
+    <div class="grid2" style="margin-bottom:8px">
+      <div>
+        <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Grado / Curso *</label>
+        <select id="addAlGrado" class="select">
+          ${grados.map(g => `<option value="${escapeHtml360(g)}" ${g === gDef ? "selected" : ""}>${escapeHtml360(g)}</option>`).join("")}
+        </select>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div>
+          <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Sección</label>
+          <select id="addAlSeccion" class="select">
+            ${["A", "B", "C", "Única"].map(s => `<option value="${s}" ${s === sDef ? "selected" : ""}>${s}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Turno</label>
+          <select id="addAlTurno" class="select">
+            ${turnos.map(t => `<option value="${escapeHtml360(t)}" ${t === tDef ? "selected" : ""}>${escapeHtml360(t)}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="grid2" style="margin-bottom:12px">
+      <div>
+        <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Nombre del encargado (opc.)</label>
+        <input id="addAlEnc" class="input" placeholder="Ej: María Pérez">
+      </div>
+      <div>
+        <label style="font-size:11.5px;font-weight:700;color:var(--muted)">WhatsApp encargado (opc.)</label>
+        <input id="addAlWsp" class="input" inputmode="numeric" placeholder="Ej: 595981123456">
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+      <button id="btnGuardarNuevoAlDir" type="button" class="btn btn-success" onclick="dirConfirmarAgregarAlumno()">💾 Guardar y sincronizar con MEC</button>
+    </div>
+  `);
+}
+
+async function dirConfirmarAgregarAlumno() {
+  const ci = (document.getElementById("addAlCi")?.value || "").replace(/\D/g, "");
+  const nombre = (document.getElementById("addAlNombre")?.value || "").trim();
+  const grado = (document.getElementById("addAlGrado")?.value || "").trim();
+  const seccion = (document.getElementById("addAlSeccion")?.value || "A").trim();
+  const turno = (document.getElementById("addAlTurno")?.value || "Mañana").trim();
+  const nombre_encargado = (document.getElementById("addAlEnc")?.value || "").trim();
+  const whatsapp_encargado = (document.getElementById("addAlWsp")?.value || "").replace(/\D/g, "");
+
+  if (!ci || ci.length < 4) return toast("⚠️ Ingrese una C.I. válida (solo números).");
+  if (!nombre) return toast("⚠️ Ingrese Apellidos y Nombres.");
+  if (!grado) return toast("⚠️ Seleccione un Grado o Curso.");
+
+  const btn = document.getElementById("btnGuardarNuevoAlDir");
+  if (btn) btn.disabled = true;
+  toast("⏳ Guardando estudiante y sincronizando con la planilla MEC...");
+
+  const res = await apiPostEscuela({
+    action: "agregarOReingresarAlumno",
+    ci, nombre, grado, seccion, turno, nombre_encargado, whatsapp_encargado,
+    autor: (window.APP && APP.sesion && APP.sesion.usuario && APP.sesion.usuario.nombre) || "Docente / Dirección"
+  });
+  if (btn) btn.disabled = false;
+
+  if (res && res.status === "ok") {
+    const st = obtenerEstadoDireccion360();
+    if (Array.isArray(res.alumnos)) st.alumnos = res.alumnos;
+    const titulo = res.modo === "REACTIVADO"
+      ? "🔄 Estudiante reactivado (conservó su historial)"
+      : (res.modo === "ACTUALIZADO" ? "✏️ Estudiante actualizado" : "✅ Estudiante agregado");
+
+    openModal(`
+      <h3 style="color:var(--navy);margin:0 0 8px">${titulo}</h3>
+      <div class="mini-alert mini-alert-green">
+        <b>${escapeHtml360(res.nombre)}</b> (C.I.: <b>${escapeHtml360(res.ci)}</b>)<br>
+        🔑 PIN de acceso: <b>${escapeHtml360(res.pin)}</b>
+      </div>
+      <div class="mini-alert ${res.enPlanillaMEC ? "mini-alert-blue" : ""}">
+        ${res.enPlanillaMEC ? "📑" : "⚠️"} <b>Planilla MEC:</b> ${escapeHtml360(res.planillaMensaje || "")}
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        <button type="button" class="btn btn-ghost" onclick="dirAbrirModalAgregarAlumno()">➕ Cargar otro</button>
+        <button type="button" class="btn btn-primary" onclick="closeModal()">Listo</button>
+      </div>
+    `);
+
+    if (st.tab === "alumnos") dirActualizarTablaAlumnosDom_();
+  } else {
+    toast("❌ " + ((res && res.mensaje) || "No se pudo guardar el estudiante."));
+  }
+}
+
 function renderAlumnosDireccion360(container) {
   const st = obtenerEstadoDireccion360();
   container.innerHTML = `
@@ -645,10 +775,11 @@ function renderAlumnosDireccion360(container) {
           <div id="dirAlumnosCount" class="card-sub" style="margin:0">${dirFiltrarAlumnosLista_().length} registros totales</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn btn-primary" onclick="importarAlumnosDesdePlanillas360()">📥 Importar desde planillas oficiales</button>
+          <button type="button" class="btn btn-success" onclick="dirAbrirModalAgregarAlumno()">➕ Agregar / Reingresar</button>
+          <button type="button" class="btn btn-primary" onclick="importarAlumnosDesdePlanillas360()">📥 Importar desde planillas</button>
           <button type="button" class="btn btn-amber" onclick="dirDepurarSegunMEC360()">🧹 Depurar según MEC</button>
           <button type="button" class="btn btn-ghost" onclick="sincronizarResumenDireccion360()">🔄 Sincronizar</button>
-          <button type="button" class="btn btn-success" onclick="exportarAlumnosCsv360()">📥 Exportar Excel</button>
+          <button type="button" class="btn btn-ghost" onclick="exportarAlumnosCsv360()">📥 Exportar Excel</button>
         </div>
       </div>
       <input id="inpFiltroAlumnosDir" class="input" placeholder="Buscar por apellido, nombre o cédula..." value="${escapeHtml360(st.filtroAlumno)}" oninput="window.DIR_STATE.filtroAlumno=this.value;dirActualizarTablaAlumnosDom_()" style="margin-bottom:12px">
