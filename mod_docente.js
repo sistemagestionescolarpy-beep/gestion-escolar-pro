@@ -125,7 +125,8 @@ function iniciarModuloDocente(data, opciones = {}) {
     { id: "avisos",      ic: "📢", label: modoUnif ? "Avisos publicados" : "Avisos Dirección", sub: modoUnif ? "Ver / confirmar" : "Con acuse de lectura" },
     { id: "recursos",    ic: "📚", label: "Cuadernillos / Recursos", sub: "Agregar enlaces y PDFs" },
     ...(modoUnif ? [
-      { id: "dir_cursos",      ic: "📑", label: "Mis planillas MEC",  sub: "Vincular Google Sheets" },
+      { id: "dir_resumen_mec", ic: "📈", label: "Resumen MEC (1–5)",  sub: "Aprobados y notas" },
+      { id: "dir_cursos",      ic: "📑", label: "Mis planillas / Exig.", sub: "Exigencia % y Sheets" },
       { id: "dir_alumnos",     ic: "👥", label: "Mis alumnos",        sub: "Importar / depurar" },
       { id: "dir_avisos",      ic: "📣", label: "Publicar avisos",    sub: "A familias y alumnos" },
       { id: "dir_familias",    ic: "👁️", label: "Accesos familias",   sub: "Ingresos a la app" },
@@ -205,6 +206,7 @@ function renderVistaDocente(sec) {
   // En Modo Docente Independiente, las pestañas de administración se renderizan directo en el mismo panel
   if (docEsModoUnificado_() && String(sec || "").startsWith("dir_") && typeof renderDireccion === "function") {
     const mapaDir = {
+      dir_resumen_mec: "resumen_mec",
       dir_cursos: "cursos",
       dir_alumnos: "alumnos",
       dir_avisos: "avisos_fam",
@@ -286,32 +288,44 @@ function renderVistaDocente(sec) {
 
   if (sec === "notasRapida") {
     const etapaSel = DOC_CTX.etapaActual || "E1";
+    const catSel = DOC_CTX.categoriaRapida || "CAPACIDAD";
     c.innerHTML = selectorCursoHTML + `
       <div class="card" style="border-top:4px solid var(--blue)">
-        <div class="card-title">📝 Carga Rápida de Notas (Directo a la hoja de la materia)</div>
-        <div class="card-sub">Escriba el puntaje y presione <b>Enter</b> o <b>↓</b> para bajar al siguiente alumno. El nombre del instrumento se transcribirá en la <b>fila 3</b> de la columna seleccionada.</div>
-        <div style="margin-bottom:8px">
-          <label style="font-size:11.5px;font-weight:700;color:var(--navy)">Etapa del año lectivo</label>
-          <select id="nrEtapa" class="select" onchange="docCambiarEtapaRapida(this.value)">
-            <option value="E1" ${etapaSel === "E1" ? "selected" : ""}>1.ª Etapa (Feb–Jun)</option>
-            <option value="E2" ${etapaSel === "E2" ? "selected" : ""}>2.ª Etapa (Jul–Nov)</option>
-          </select>
+        <div class="card-title">📝 Carga Rápida de Notas (Motor Interno MEC — sin hojas externas)</div>
+        <div class="card-sub">Guarda directo en la App y calcula automáticamente la calificación 1–5 según la <b>Exigencia %</b> de la materia. Si aún usas planilla externa MEC, también puedes volcarla opcionalmente.</div>
+        <div class="grid2" style="margin-bottom:8px">
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--navy)">Etapa del año lectivo</label>
+            <select id="nrEtapa" class="select" onchange="docCambiarEtapaRapida(this.value)">
+              <option value="E1" ${etapaSel === "E1" ? "selected" : ""}>1.ª Etapa (Feb–Jun)</option>
+              <option value="E2" ${etapaSel === "E2" ? "selected" : ""}>2.ª Etapa (Jul–Nov)</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11.5px;font-weight:700;color:var(--navy)">Categoría MEC</label>
+            <select id="nrCategoria" class="select" onchange="docCambiarCategoriaRapida(this.value)">
+              <option value="CAPACIDAD" ${catSel === "CAPACIDAD" ? "selected" : ""}>📘 Capacidad (70%)</option>
+              <option value="CLASE" ${catSel === "CLASE" ? "selected" : ""}>✅ Actividad en clase (checks Logrado)</option>
+              <option value="PROYECTO" ${catSel === "PROYECTO" ? "selected" : ""}>🏆 Proyecto Institucional (30%)</option>
+            </select>
+          </div>
         </div>
         <div class="grid2" style="margin-bottom:8px">
           <div>
-            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Instrumento / Motivo (se copia en fila 3)</label>
-            <input id="nrInstrumento" class="input" placeholder="Ej: Prueba Escrita 1 / Trabajo extra">
+            <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Instrumento / Nombre de la actividad</label>
+            <input id="nrInstrumento" class="input" placeholder="Ej: Prueba Escrita 1 / Proyecto Feria / Tarea en clase">
           </div>
           <div>
             <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Total de puntos</label>
-            <input id="nrTotalPts" type="number" min="1" class="input" value="20" oninput="docActualizarMaxPuntajes()">
+            <input id="nrTotalPts" type="number" min="0.5" step="0.5" class="input" value="${catSel === "CLASE" ? 1 : 20}" oninput="docActualizarMaxPuntajes()" ${catSel === "CLASE" ? "disabled" : ""}>
           </div>
         </div>
         <div id="nrBannerCol" style="display:none;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;color:#1E3A8A"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-          <button type="button" class="btn btn-primary" onclick="docAbrirModalCargarActuales()">👁️ Cargar notas actuales</button>
-          <button type="button" class="btn btn-success" onclick="docAbrirModalVolcarOficial('RAPIDA')">📤 Guardar en Planilla Oficial MEC (ACT/PROY)</button>
-          <button type="button" class="btn btn-ghost" onclick="docCompletarVaciosCero()">0️⃣ Completar vacíos con 0</button>
+          <button id="btnGuardarInternoMEC" type="button" class="btn btn-success" onclick="docGuardarEnMotorInternoMEC()">💾 Guardar en la App (Calcula 1–5)</button>
+          <button type="button" class="btn btn-ghost" onclick="docCompletarVaciosCero()">${catSel === "CLASE" ? "✅ Marcar todos Logrado" : "0️⃣ Completar vacíos con 0"}</button>
+          <button type="button" class="btn btn-ghost" onclick="docAbrirModalCargarActuales()">👁️ Cargar externa</button>
+          <button type="button" class="btn btn-primary" onclick="docAbrirModalVolcarOficial('RAPIDA')">📤 Volcar externa (opc.)</button>
         </div>
         <div id="docTablaNotasWrap" class="table-wrap"></div>
       </div>
@@ -434,6 +448,13 @@ function renderVistaDocente(sec) {
           <select id="cotEtapa" class="select"><option value="1">1.ª Etapa</option><option value="2">2.ª Etapa</option></select>
           <input id="cotFecha" type="date" class="input" value="${hoy}">
         </div>
+        <div style="margin-bottom:8px">
+          <label style="font-size:11.5px;font-weight:700;color:var(--muted)">Categoría MEC</label>
+          <select id="cotCategoria" class="select">
+            <option value="CAPACIDAD">📘 Capacidad (70%)</option>
+            <option value="PROYECTO">🏆 Proyecto Institucional (30%)</option>
+          </select>
+        </div>
         <input id="cotTitulo" class="input" placeholder="Título de la capacidad / actividad" style="margin-bottom:10px">
         <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;margin-bottom:12px">
           <label style="font-size:12px;font-weight:700;color:var(--navy);display:block;margin-bottom:4px">📋 Pegar indicadores desde Excel / Google Sheets (uno por línea)</label>
@@ -458,20 +479,41 @@ function renderVistaDocente(sec) {
   }
 
   if (sec === "notas") {
+    const etapaSel = DOC_CTX.etapaActual || "E1";
     c.innerHTML = selectorCursoHTML + `
+      <div class="card" style="border-top:4px solid var(--navy)">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <div>
+            <div class="card-title" style="margin:0">📊 Planilla Oficial MEC Integrada (Cálculo automático 1–5)</div>
+            <div class="card-sub" style="margin:0">Calculado dentro de la app con el porcentaje de exigencia de esta materia — sin depender de hojas externas.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="selEtapaPlanillaInt" class="select" style="width:auto;min-width:140px;padding:7px 10px;font-size:12.5px;font-weight:700" onchange="DOC_CTX.etapaActual=this.value;docCargarPlanillaInternaMEC()">
+              <option value="E1" ${etapaSel === "E1" ? "selected" : ""}>1.ª Etapa (E1)</option>
+              <option value="E2" ${etapaSel === "E2" ? "selected" : ""}>2.ª Etapa (E2)</option>
+            </select>
+            <button type="button" class="btn btn-ghost" onclick="docCargarPlanillaInternaMEC()">🔄 Actualizar</button>
+            <button type="button" class="btn btn-ghost" onclick="docExportarPlanillaInternaCSV()">📥 Excel</button>
+            <button type="button" class="btn btn-primary" onclick="docImprimirPlanillaInternaPDF()">🖨️ PDF</button>
+          </div>
+        </div>
+        <div id="boxPlanillaInternaMEC"><small style="color:var(--muted)">⏳ Calculando planilla y calificaciones 1–5...</small></div>
+      </div>
+
       <div class="card">
-        <div class="card-title">📈 Calificaciones por materia y Planilla Oficial MEC</div>
+        <div class="card-title">✏️ Editar evaluación individual</div>
         <select id="selEval" class="select" onchange="docRenderNotas()" style="margin-bottom:10px">
           ${evaluaciones.map(ev => `<option value="${docEsc_(ev.ID_Eval)}">Etapa ${docEsc_(ev.Etapa)} — ${docEsc_(ev.Titulo_Actividad)} (${docEsc_(ev.Total_Puntos)} pts)</option>`).join("") || "<option value=''>Sin evaluaciones</option>"}
         </select>
         <div id="boxGrillaNotas"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
           <button type="button" class="btn btn-primary" onclick="docGuardarNotas()">💾 Guardar en App</button>
-          <button type="button" class="btn btn-success" onclick="docAbrirModalVolcarOficial('EVAL')">📤 Escribir directo en Planilla Oficial MEC (ACT/PROY)</button>
+          <button type="button" class="btn btn-success" onclick="docAbrirModalVolcarOficial('EVAL')">📤 Volcar a externa (opc.)</button>
         </div>
       </div>
     `;
     docRenderNotas();
+    docCargarPlanillaInternaMEC();
   }
 
   if (sec === "informes") {
@@ -679,11 +721,34 @@ async function docIrATareaDesdePanel(idxCurso, idTarea) {
   document.getElementById("cardSeguimiento")?.scrollIntoView({ behavior: "smooth" });
 }
 
+function docCambiarCategoriaRapida(cat) {
+  DOC_CTX.categoriaRapida = (cat === "PROYECTO" || cat === "CLASE") ? cat : "CAPACIDAD";
+  renderVistaDocente("notasRapida");
+}
+
 function docRenderListaNotasRapida() {
   const wrap = document.getElementById("docTablaNotasWrap");
   if (!wrap) return;
   const alumnos = (DOC_CTX.curso && DOC_CTX.curso.alumnos) ? DOC_CTX.curso.alumnos : [];
+  const cat = DOC_CTX.categoriaRapida || "CAPACIDAD";
   const maxPts = Number(document.getElementById("nrTotalPts")?.value || 20);
+
+  if (cat === "CLASE") {
+    wrap.innerHTML = `
+      <table>
+        <tr><th style="width:45px">#</th><th>Estudiante</th><th style="width:140px;text-align:center">Logrado (1 pto)</th></tr>
+        ${alumnos.map((a, i) => `
+          <tr data-ci="${docEsc_(a.CI_Alumno)}" data-nombre="${docEsc_(a.Apellidos_Nombres)}">
+            <td style="color:var(--muted);font-weight:700">${i + 1}</td>
+            <td><b>${docEsc_(a.Apellidos_Nombres)}</b><br><small style="color:var(--muted)">CI: ${docEsc_(a.CI_Alumno)}</small></td>
+            <td style="text-align:center"><input type="checkbox" class="nr-chk-clase" data-ci="${docEsc_(a.CI_Alumno)}" style="width:20px;height:20px;cursor:pointer"></td>
+          </tr>
+        `).join("") || `<tr><td colspan="3" style="padding:14px;text-align:center;color:var(--muted)">No hay estudiantes activos en este curso.</td></tr>`}
+      </table>
+    `;
+    return;
+  }
+
   wrap.innerHTML = `
     <table>
       <tr><th style="width:45px">#</th><th>Estudiante</th><th style="width:130px;text-align:center">Puntaje (0–${maxPts})</th><th style="width:95px;text-align:center">Ausente</th></tr>
@@ -697,6 +762,147 @@ function docRenderListaNotasRapida() {
       `).join("") || `<tr><td colspan="4" style="padding:14px;text-align:center;color:var(--muted)">No hay estudiantes activos en este curso.</td></tr>`}
     </table>
   `;
+}
+
+async function docGuardarEnMotorInternoMEC() {
+  const asig = DOC_CTX.asig;
+  const etapa = docGetEtapaActiva_();
+  const categoria = document.getElementById("nrCategoria")?.value || DOC_CTX.categoriaRapida || "CAPACIDAD";
+  const titulo = (document.getElementById("nrInstrumento")?.value || "").trim();
+  if (!titulo) return toast("⚠️ Escriba el nombre del instrumento o actividad.");
+
+  const total_puntos = categoria === "CLASE" ? 1 : Number(document.getElementById("nrTotalPts")?.value || 20);
+  const notas_por_ci = {};
+  if (categoria === "CLASE") {
+    document.querySelectorAll(".nr-chk-clase").forEach(chk => {
+      notas_por_ci[chk.dataset.ci] = chk.checked ? 1 : 0;
+    });
+  } else {
+    document.querySelectorAll(".nr-inp-pt").forEach(inp => {
+      const tr = inp.closest("tr[data-ci]");
+      if (!tr || inp.disabled || inp.value === "") return;
+      notas_por_ci[tr.dataset.ci] = Number(inp.value);
+    });
+  }
+  if (!Object.keys(notas_por_ci).length) return toast("⚠️ Cargue al menos un puntaje o marque una casilla.");
+
+  const btn = document.getElementById("btnGuardarInternoMEC");
+  if (btn) btn.disabled = true;
+  toast("⏳ Guardando actividad en el Motor Interno MEC...");
+  const res = await apiPostEscuela({
+    action: "guardarPlanillaInterna",
+    grado: asig.Grado_Curso, seccion: asig.Seccion, turno: asig.Turno, materia: asig.Materia,
+    etapa, categoria, titulo, total_puntos, notas_por_ci
+  });
+  if (btn) btn.disabled = false;
+  if (docCheckOk_(res, `✅ "${titulo}" guardado en Motor MEC (${res.guardados} alumno/s). Ver en Calificaciones.`)) {
+    const inpT = document.getElementById("nrInstrumento");
+    if (inpT) inpT.value = "";
+    await cargarCursoDocente(DOC_CTX.idxCurso);
+  }
+}
+
+async function docCargarPlanillaInternaMEC() {
+  const box = document.getElementById("boxPlanillaInternaMEC");
+  if (!box || !DOC_CTX.asig) return;
+  const asig = DOC_CTX.asig;
+  const etapa = document.getElementById("selEtapaPlanillaInt")?.value || DOC_CTX.etapaActual || "E1";
+  box.innerHTML = `<small style="color:var(--muted)">⏳ Calculando planilla (${etapa})...</small>`;
+  try {
+    const q = `action=getPlanillaInternaMEC&grado=${encodeURIComponent(asig.Grado_Curso)}&seccion=${encodeURIComponent(asig.Seccion)}&turno=${encodeURIComponent(asig.Turno)}&materia=${encodeURIComponent(asig.Materia)}&etapa=${encodeURIComponent(etapa)}&token=${encodeURIComponent(APP.escuela.token || "")}&_t=${Date.now()}`;
+    const res = await fetch(`${APP.escuela.urlScript}?${q}`, { redirect: "follow" });
+    const data = await res.json();
+    if (!data || data.status !== "ok") {
+      box.innerHTML = `<div class="mini-alert mini-alert-red">${docEsc_((data && data.mensaje) || "Error al calcular planilla.")}</div>`;
+      return;
+    }
+    DOC_CTX.planillaInterna = data;
+    const rn = data.resumenNotas || {};
+    const evs = data.evaluaciones || [];
+    const filas = data.filas || [];
+    const pillNota = n => n === "" ? "pill-gray" : (n >= 4 ? "pill-green" : (n >= 2 ? "pill-blue" : "pill-red"));
+    const tagCat = cat => cat === "PROYECTO" ? "PROY" : (cat === "CLASE" ? "CLA" : "CAP");
+
+    box.innerHTML = `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
+        <span class="pill pill-blue">Exigencia: <b>${data.exigenciaPct}%</b> (mín. ${data.minCap} / ${data.capPT} pts en Capacidades)</span>
+        <span class="pill pill-green">Aprobados (2–5): <b>${rn.aprobados || 0}</b> / ${rn.total || 0}</span>
+        <span class="pill pill-red">1: <b>${rn["1"] || 0}</b></span>
+        <span class="pill pill-gray">2: <b>${rn["2"] || 0}</b> · 3: <b>${rn["3"] || 0}</b> · 4: <b>${rn["4"] || 0}</b> · 5: <b>${rn["5"] || 0}</b></span>
+      </div>
+      ${evs.length ? `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Estudiante</th>
+                ${evs.map(ev => `<th style="text-align:center;min-width:74px" title="${docEsc_(ev.Titulo_Actividad)}"><span style="font-size:9.5px;opacity:.85">${tagCat(ev.Categoria)} (${ev.Total_Puntos})</span><br>${docEsc_(String(ev.Titulo_Actividad).slice(0, 12))} <button type="button" onclick="docEliminarEvalInterna('${docEsc_(ev.ID_Eval)}')" title="Eliminar columna" style="background:none;border:none;color:#FCA5A5;cursor:pointer;font-weight:900">×</button></th>`).join("")}
+                <th style="text-align:center">CAP PC<br><small>(${data.capPT})</small></th>
+                <th style="text-align:center">PROY PC<br><small>(${data.proyPT})</small></th>
+                <th style="text-align:center">TOTAL<br><small>(${data.totalPT})</small></th>
+                <th style="text-align:center;background:#1E3A8A">CALIF<br><small>(1–5)</small></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filas.map((f, i) => `
+                <tr>
+                  <td>${i + 1}</td>
+                  <td><b>${docEsc_(f.nombre)}</b><br><small style="color:var(--muted)">CI: ${docEsc_(f.ci)}</small></td>
+                  ${evs.map(ev => `<td style="text-align:center">${f.notasPorEval[ev.ID_Eval] !== "" ? docEsc_(f.notasPorEval[ev.ID_Eval]) : "—"}</td>`).join("")}
+                  <td style="text-align:center;font-weight:700">${docEsc_(f.capPC)}</td>
+                  <td style="text-align:center;font-weight:700">${docEsc_(f.proyPC)}</td>
+                  <td style="text-align:center;font-weight:700">${docEsc_(f.totalPC)}</td>
+                  <td style="text-align:center"><span class="pill ${pillNota(f.nota)}" style="font-size:13.5px;font-weight:800">${f.nota === "" ? "—" : f.nota}</span></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : `<div class="mini-alert mini-alert-blue">Aún no hay evaluaciones cargadas para <b>${etapa}</b>. Ve a <b>Carga rápida</b> y guarda tu primera actividad, proyecto o lista de cotejo.</div>`}
+    `;
+  } catch (e) {
+    box.innerHTML = `<div class="mini-alert mini-alert-red">Error de red: ${docEsc_(e.message || e)}</div>`;
+  }
+}
+
+async function docEliminarEvalInterna(idEval) {
+  if (!confirm("¿Eliminar esta columna/evaluación y sus puntajes? Esta acción no se puede deshacer.")) return;
+  const res = await apiPostEscuela({ action: "eliminarEvaluacion", id_eval: idEval });
+  if (docCheckOk_(res, "🗑️ Evaluación eliminada")) {
+    await cargarCursoDocente(DOC_CTX.idxCurso);
+    docCargarPlanillaInternaMEC();
+  }
+}
+
+function docExportarPlanillaInternaCSV() {
+  const d = DOC_CTX.planillaInterna;
+  if (!d || !d.filas || !d.filas.length) return toast("⚠️ No hay datos para exportar.");
+  const evs = d.evaluaciones || [];
+  const header = ["#", "CI", "Estudiante"].concat(evs.map(e => `${e.Titulo_Actividad} (${e.Categoria} ${e.Total_Puntos})`)).concat(["CAP_PC", "PROY_PC", "CAP_PT", "PROY_PT", "TOTAL_PC", "CALIFICACION"]);
+  const rows = [header].concat(d.filas.map((f, i) => [i + 1, f.ci, f.nombre].concat(evs.map(e => f.notasPorEval[e.ID_Eval] ?? "")).concat([f.capPC, f.proyPC, f.capPT, f.proyPT, f.totalPC, f.nota])));
+  descargarExcelCSV(`Planilla_MEC_${d.materia}_${d.etapa}.csv`, rows);
+}
+
+function docImprimirPlanillaInternaPDF() {
+  const d = DOC_CTX.planillaInterna;
+  if (!d || !d.filas || !d.filas.length) return toast("⚠️ No hay datos para imprimir.");
+  const evs = d.evaluaciones || [];
+  const escNombre = (APP.escuela && APP.escuela.nombre) || "Institución Educativa";
+  const escCiudad = (APP.escuela && APP.escuela.ciudad) || "Paraguay";
+  const win = window.open("", "_blank", "width=1050,height=740");
+  if (!win) return toast("⚠️ Permita ventanas emergentes para imprimir.");
+  win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Planilla MEC ${docEsc_(d.materia)}</title>
+    <style>body{font-family:Arial,sans-serif;font-size:10.5px;margin:18px;color:#0F172A}h1{margin:2px 0;font-size:16px;color:#0F2A54}table{width:100%;border-collapse:collapse;margin-top:10px}th{background:#0F2A54;color:#fff;padding:5px 4px;border:1px solid #0F2A54;font-size:9.5px}td{border:1px solid #94A3B8;padding:4px;text-align:center}td.l{text-align:left}.res{margin-top:10px;font-size:11px;padding:7px;border:1px solid #CBD5E1;background:#F8FAFC}@media print{@page{size:A4 landscape;margin:10mm}.no-print{display:none!important}}</style>
+    </head><body>
+    <div class="no-print" style="text-align:right;margin-bottom:8px"><button onclick="window.print()" style="background:#059669;color:#fff;border:none;padding:8px 14px;border-radius:6px;cursor:pointer;font-weight:bold">🖨️ Guardar PDF / Imprimir</button></div>
+    <div style="text-align:center;border-bottom:2px solid #0F2A54;padding-bottom:6px"><div>${docEsc_(escNombre)} — ${docEsc_(escCiudad)}</div><h1>PLANILLA DE CALIFICACIONES — ${docEsc_(d.materia)} (${docEsc_(d.etapa)})</h1><div>${docEsc_(d.grado)} "${docEsc_(d.seccion)}" (${docEsc_(d.turno)}) · Exigencia: <b>${d.exigenciaPct}%</b> (mín. ${d.minCap}/${d.capPT} pts en Capacidades)</div></div>
+    <table><thead><tr><th>#</th><th class="l">Estudiante</th><th>C.I.</th>${evs.map(e => `<th>${docEsc_(e.Titulo_Actividad)}<br>(${e.Total_Puntos})</th>`).join("")}<th>CAP PC</th><th>PROY PC</th><th>CAP PT</th><th>PROY PT</th><th>TOTAL</th><th>CALIF</th></tr></thead><tbody>
+    ${d.filas.map((f, i) => `<tr><td>${i + 1}</td><td class="l"><b>${docEsc_(f.nombre)}</b></td><td>${docEsc_(f.ci)}</td>${evs.map(e => `<td>${f.notasPorEval[e.ID_Eval] !== "" ? docEsc_(f.notasPorEval[e.ID_Eval]) : ""}</td>`).join("")}<td>${f.capPC}</td><td>${f.proyPC}</td><td>${f.capPT}</td><td>${f.proyPT}</td><td><b>${f.totalPC}</b></td><td><b>${f.nota === "" ? "—" : f.nota}</b></td></tr>`).join("")}
+    </tbody></table>
+    <div class="res"><b>Resumen:</b> Nota 1: ${d.resumenNotas["1"]} · Nota 2: ${d.resumenNotas["2"]} · Nota 3: ${d.resumenNotas["3"]} · Nota 4: ${d.resumenNotas["4"]} · Nota 5: ${d.resumenNotas["5"]} · <b>Aprobados (2–5): ${d.resumenNotas.aprobados} / ${d.resumenNotas.total}</b></div>
+    <script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>`);
+  win.document.close();
 }
 
 async function docAbrirModalCargarActuales() {
@@ -805,6 +1011,11 @@ function docToggleAusente(ci, esAusente) {
 }
 
 function docCompletarVaciosCero() {
+  if ((DOC_CTX.categoriaRapida || "CAPACIDAD") === "CLASE") {
+    document.querySelectorAll(".nr-chk-clase").forEach(chk => { chk.checked = true; });
+    toast("✅ Todos marcados como Logrado");
+    return;
+  }
   document.querySelectorAll(".nr-inp-pt").forEach(inp => { if (!inp.disabled && inp.value === "") inp.value = "0"; });
   toast("0️⃣ Casillas vacías completadas con 0");
 }
@@ -1662,7 +1873,7 @@ async function docTrasladarAPlanilla() {
     action: "trasladarTareaAPlanilla",
     id_tarea: idTar, titulo: tarea.Titulo, total_puntos: tarea.Total_Puntos,
     grado: DOC_CTX.asig.Grado_Curso, seccion: DOC_CTX.asig.Seccion, turno: DOC_CTX.asig.Turno,
-    materia: DOC_CTX.asig.Materia, entregas: ents
+    materia: DOC_CTX.asig.Materia, etapa: docGetEtapaActiva_(), categoria: "CAPACIDAD", entregas: ents
   });
   docCheckOk_(res, "📊 Puntajes guardados en Calificaciones App");
 }
@@ -1687,12 +1898,15 @@ async function docGuardarCotejo() {
   const btn = document.getElementById("btnCrearCotejo");
   if (btn) btn.disabled = true;
   const indicadores = textos.map((txt, idx) => ({ id: idx + 1, txt, pts: 1 }));
+  const catCotejo = document.getElementById("cotCategoria")?.value || "CAPACIDAD";
   const res = await apiPostEscuela({
     action: "crearEvaluacion",
     fecha: document.getElementById("cotFecha").value,
     etapa: document.getElementById("cotEtapa").value,
     grado: DOC_CTX.asig.Grado_Curso, seccion: DOC_CTX.asig.Seccion, turno: DOC_CTX.asig.Turno,
-    materia: DOC_CTX.asig.Materia, titulo, tipo: "LISTA_COTEJO_10", indicadores, total_puntos: indicadores.length
+    materia: DOC_CTX.asig.Materia, titulo,
+    tipo: catCotejo === "PROYECTO" ? "PROYECTO_COTEJO_10" : "LISTA_COTEJO_10",
+    indicadores, total_puntos: indicadores.length
   });
   if (btn) btn.disabled = false;
   if (docCheckOk_(res, "✅ Lista de cotejo creada")) {
