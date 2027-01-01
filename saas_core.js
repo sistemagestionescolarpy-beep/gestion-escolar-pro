@@ -177,20 +177,6 @@ async function cargarConfigEscuela(idEscuela) {
   }
 }
 
-function esModoDocente_() {
-  const esc = (window.APP && APP.escuela) || {};
-  const id = String(esc.id || "").trim().toUpperCase();
-  return id.startsWith("DOC_") || id.startsWith("PROFE_");
-}
-window.esModoDocente_ = esModoDocente_;
-
-function tienePermisoAdmin_() {
-  if (!window.APP || !APP.sesion || !APP.sesion.usuario) return false;
-  const uRol = String(APP.sesion.usuario.rol || "").toUpperCase();
-  return APP.rol === "ADMIN" || (APP.rol === "DOCENTE" && esModoDocente_() && uRol === "ADMIN");
-}
-window.tienePermisoAdmin_ = tienePermisoAdmin_;
-
 function aplicarBranding(esc) {
   const safeEsc = esc || {};
   const color = safeEsc.color || "#0F2A54";
@@ -202,32 +188,15 @@ function aplicarBranding(esc) {
   document.getElementById("portadaLogo").src = logoSrc;
   document.getElementById("topLogo").src = logoSrc;
 
-  const modoDoc = String(safeEsc.id || "").trim().toUpperCase().startsWith("DOC_")
-    || String(safeEsc.id || "").trim().toUpperCase().startsWith("PROFE_");
-
-  document.getElementById("portadaTituloCorto").innerText = modoDoc
-    ? "AULA 360 · " + (safeEsc.id || "DOC").replace(/_/g, " ")
-    : (safeEsc.id || "PORTAL").replace(/_/g, " ") + " · 360";
-  const taglineEl = document.querySelector(".pt-tagline");
-  if (taglineEl) taglineEl.innerText = modoDoc ? "MI AULA, MI COMUNIDAD" : "MI ESCUELA, MI COMUNIDAD";
-
-  // Ocultar botón de Dirección en Modo Docente (todo se maneja en un solo panel)
-  const btnDir = document.querySelector('.pt-role[data-role="director"]');
-  const formDir = document.getElementById("form-director");
-  if (btnDir) btnDir.style.display = modoDoc ? "none" : "flex";
-  if (formDir && modoDoc) formDir.style.display = "none";
-
-  const btnDoc = document.querySelector('.pt-role[data-role="docente"] small');
-  if (btnDoc) btnDoc.innerText = modoDoc ? "panel completo de tus cursos" : "con cédula / correo y PIN";
-
+  document.getElementById("portadaTituloCorto").innerText = (safeEsc.id || "PORTAL").replace(/_/g, " ") + " · 360";
   document.getElementById("portadaNombreInst").innerText = safeEsc.nombre || "INSTITUCIÓN EDUCATIVA";
-  document.getElementById("portadaSubtitulo").innerText = safeEsc.subtitulo || (modoDoc ? "Plataforma Docente de Apoyo" : "Sistema Integral de Gestión Escolar");
+  document.getElementById("portadaSubtitulo").innerText = safeEsc.subtitulo || "Sistema Integral de Gestión Escolar";
   document.getElementById("portadaLema").innerText = safeEsc.lema || "Conectando familias, fortaleciendo la educación.";
   document.getElementById("portadaCiudad").innerText = safeEsc.ciudad || "PARAGUAY";
   document.getElementById("footNombreEscuela").innerText = safeEsc.nombre || "Portal Educativo 360";
 
   document.getElementById("brandName").innerText = safeEsc.nombre || "Portal 360";
-  document.getElementById("brandSub").innerText = safeEsc.ciudad || (modoDoc ? "AULA DOCENTE 360" : "PORTAL EDUCATIVO 360");
+  document.getElementById("brandSub").innerText = safeEsc.ciudad || "PORTAL EDUCATIVO 360";
   document.title = (safeEsc.nombre || "Portal") + " — Portal 360";
 }
 
@@ -389,9 +358,8 @@ function iniciarAppConRol(rol, data, opciones = {}) {
     ? String(nombreRaw).split(" ")[0]
     : String(nombreRaw).split(",")[0];
 
-  const rolChip = (rol === "DOCENTE" && esModoDocente_()) ? "DOCENTE" : rol;
   const iconos = { ADMIN: "🏫 ", DOCENTE: "👩‍🏫 ", ESTUDIANTE: "🎒 ", ENCARGADO: "👨‍👩‍👧 " };
-  document.getElementById("userChip").innerText = (iconos[rolChip] || "") + nombreCorto;
+  document.getElementById("userChip").innerText = (iconos[rol] || "") + nombreCorto;
 
   const ciUsuario = (data.usuario && data.usuario.ci) || (data.alumno && data.alumno.CI_Alumno) || "";
   if (typeof notifActualizarBotonesUI_ === "function") {

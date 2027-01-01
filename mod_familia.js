@@ -526,7 +526,7 @@ function renderVistaFamilia(sec) {
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
           <div>
             <div class="card-title">🏛️ Boletín Oficial — Planilla del MEC</div>
-            <div class="card-sub" style="margin:0">${mec.origen === "APP_MEC" ? "Calculado por <b>Motor Interno MEC (App)</b>" : `Planilla: <b>${famEsc_(mec.nombrePlanilla || "Planilla Oficial de Grado")}</b>`} · <b>${famEtiquetaEtapa_(mec.etapa || window.FAM_ETAPA_LIBRETA)}</b></div>
+            <div class="card-sub" style="margin:0">Planilla: <b>${famEsc_(mec.nombrePlanilla || "Planilla Oficial de Grado")}</b> · <b>${famEtiquetaEtapa_(mec.etapa || window.FAM_ETAPA_LIBRETA)}</b></div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             ${famRenderSelectEtapaLibreta_()}

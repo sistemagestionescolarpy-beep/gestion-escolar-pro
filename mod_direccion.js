@@ -125,8 +125,7 @@ function obtenerEstadoDireccion360() {
 function dirItemsMenu_() {
   return [
     { id: "panel",           ic: "📊", label: "Panel general",        sub: "Vista integral" },
-    { id: "resumen_mec",     ic: "📈", label: "Resumen MEC (1–5)",    sub: "Aprobados por materia" },
-    { id: "cursos",          ic: "📑", label: "Cursos y planillas",   sub: "Exigencia % y Sheets" },
+    { id: "cursos",          ic: "📑", label: "Cursos y planillas",   sub: "Vincular Google Sheets" },
     { id: "docentes",        ic: "👩‍🏫", label: "Docentes",             sub: "Plantel y cátedras" },
     { id: "alumnos",         ic: "👥", label: "Alumnos",              sub: "Padrón / exportar" },
     { id: "familias",        ic: "👁️", label: "Accesos familias",     sub: "Ingresos a la app" },
@@ -160,27 +159,16 @@ function iniciarModuloDireccion(data, tabInicial) {
   return true;
 }
 
-function dirPuedeAdmin_() {
-  if (typeof window.tienePermisoAdmin_ === "function") return window.tienePermisoAdmin_();
-  return Boolean(window.APP && APP.rol === "ADMIN");
-}
-
-function dirEnVistaAdminActiva_() {
-  if (window.APP && APP.rol === "ADMIN") return true;
-  const nav = document.querySelector(".menu-btn.active")?.dataset?.nav || "";
-  return nav.startsWith("dir_");
-}
-
 async function sincronizarResumenDireccion360(opciones = {}) {
   const esc = dirGetEscuela_();
-  if (!esc.urlScript || !dirPuedeAdmin_()) return { ok: false, mensaje: "Sin URL del script configurada." };
+  if (!esc.urlScript || !APP || APP.rol !== "ADMIN") return { ok: false, mensaje: "Sin URL del script configurada." };
 
   const st = obtenerEstadoDireccion360();
   if (st.cargando) return { ok: false, mensaje: "Sincronización en curso." };
   st.cargando = true;
   st.ultimoErrorSync = "";
   const silencioso = Boolean(opciones.silencioso);
-  if (!silencioso) toast("⏳ Sincronizando datos de administración...");
+  if (!silencioso) toast("⏳ Sincronizando datos de Dirección...");
 
   try {
     const sep = esc.urlScript.includes("?") ? "&" : "?";
@@ -197,7 +185,7 @@ async function sincronizarResumenDireccion360(opciones = {}) {
     }
 
     // No sobrescribir UI si el usuario cambió de rol o cerró sesión
-    if (!dirPuedeAdmin_()) return { ok: false, mensaje: "Sesión cambiada." };
+    if (!APP || APP.rol !== "ADMIN") return { ok: false, mensaje: "Sesión cambiada." };
 
     if (data && data.status === "ok") {
       if (Array.isArray(data.alumnos)) st.alumnos = data.alumnos;
@@ -212,9 +200,7 @@ async function sincronizarResumenDireccion360(opciones = {}) {
       if (Array.isArray(data.movimientos)) st.movimientos = data.movimientos;
       if (Array.isArray(data.comunicados)) st.comunicados = data.comunicados;
 
-      if (dirEnVistaAdminActiva_()) {
-        renderDireccion(document.getElementById("appContent"), st.tab);
-      }
+      renderDireccion(document.getElementById("appContent"), st.tab);
       if (!silencioso) toast("✅ Padrón y datos sincronizados");
       return { ok: true, data };
     }
@@ -237,10 +223,6 @@ function renderDireccion(container, tabName) {
   const target = (container && container.nodeType === 1) ? container : document.getElementById("appContent");
   if (!target) return;
 
-  if (st.tab === "resumen_mec") {
-    renderResumenMEC360(target);
-    return;
-  }
   if (st.tab === "cursos" || st.tab === "planillas") {
     renderCursosYPlanillas360(target);
     return;
@@ -348,18 +330,7 @@ function renderCursosYPlanillas360(container) {
 
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-        <div>
-          <div class="card-title" style="margin:0">⚖️ Exigencia (%) por Grado y Materia (Motor Interno MEC)</div>
-          <div class="card-sub" style="margin:0">Configure el % mínimo de aprobación en Capacidades (ej. 60, 70, 75 u 80%). Las planillas externas de Google Sheets ahora son opcionales.</div>
-        </div>
-        <button type="button" class="btn btn-ghost" onclick="dirCargarExigencias_()">🔄 Cargar materias</button>
-      </div>
-      <div id="boxExigenciasDir360"><small style="color:var(--muted)">⏳ Cargando configuración de exigencias...</small></div>
-    </div>
-
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-        <div class="card-title" style="margin:0">✅ Planillas oficiales conectadas (opcional)</div>
+        <div class="card-title" style="margin:0">✅ Planillas oficiales conectadas</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn btn-success" onclick="importarAlumnosDesdePlanillas360()">📥 Importar alumnos de todas</button>
           <button type="button" class="btn btn-ghost" onclick="sincronizarResumenDireccion360()">🔄 Actualizar desde servidor</button>
@@ -368,129 +339,6 @@ function renderCursosYPlanillas360(container) {
       <div id="listaPlanillasConectadas360">${renderListaPlanillas360(st.planillas)}</div>
     </div>
   `;
-  dirCargarExigencias_();
-}
-
-async function dirCargarExigencias_() {
-  const box = document.getElementById("boxExigenciasDir360");
-  const esc = dirGetEscuela_();
-  if (!box || !esc.urlScript) return;
-  try {
-    const sep = esc.urlScript.includes("?") ? "&" : "?";
-    const res = await fetch(`${esc.urlScript}${sep}action=getConfigExigencias&token=${encodeURIComponent(esc.token || "")}&_t=${Date.now()}`, { redirect: "follow" });
-    const data = await res.json();
-    if (!data || data.status !== "ok" || !(data.materias || []).length) {
-      box.innerHTML = `<div class="mini-alert mini-alert-blue">Sin materias registradas en <b>CONFIG_MATERIAS</b> todavía.</div>`;
-      return;
-    }
-    box.innerHTML = `
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Grado/Curso</th><th>Sección</th><th>Turno</th><th>Materia</th><th style="width:120px;text-align:center">Exigencia (%)</th><th style="width:100px"></th></tr></thead>
-          <tbody>
-            ${data.materias.map((m, i) => `
-              <tr>
-                <td>${escapeHtml360(m.grado)}</td>
-                <td>${escapeHtml360(m.seccion)}</td>
-                <td>${escapeHtml360(m.turno)}</td>
-                <td><b>${escapeHtml360(m.materia)}</b></td>
-                <td style="text-align:center"><input id="inpExig_${i}" type="number" min="1" max="100" class="input" value="${escapeHtml360(m.exigenciaPct)}" style="text-align:center;padding:6px"></td>
-                <td style="text-align:center"><button type="button" class="btn btn-primary" style="padding:6px 10px;font-size:12px" onclick="dirGuardarExigencia_(${i}, '${escapeHtml360(m.grado)}', '${escapeHtml360(m.seccion)}', '${escapeHtml360(m.turno)}', '${escapeHtml360(m.materia)}')">Guardar</button></td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-      </div>
-    `;
-  } catch (e) {
-    box.innerHTML = `<div class="mini-alert mini-alert-red">Error al cargar exigencias: ${escapeHtml360(e.message || e)}</div>`;
-  }
-}
-
-async function dirGuardarExigencia_(idx, grado, seccion, turno, materia) {
-  const val = Number(document.getElementById(`inpExig_${idx}`)?.value || 70);
-  if (!val || val < 1 || val > 100) return toast("⚠️ Ingrese un porcentaje entre 1 y 100.");
-  const res = await apiPostEscuela({ action: "guardarExigenciaMateria", grado, seccion, turno, materia, exigencia: val });
-  if (res && res.status === "ok") {
-    toast(`✅ Exigencia de ${materia} actualizada a ${res.exigenciaPct}%`);
-  } else {
-    toast("❌ " + ((res && res.mensaje) || "No se pudo guardar."));
-  }
-}
-
-async function renderResumenMEC360(container, etapaOpt) {
-  const etapa = etapaOpt || (window.DIR_STATE && window.DIR_STATE.etapaResumen) || "E1";
-  if (window.DIR_STATE) window.DIR_STATE.etapaResumen = etapa;
-  container.innerHTML = `
-    <div class="card" style="border-top:4px solid var(--navy)">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-        <div>
-          <div class="card-title" style="margin:0">📈 Resumen General de Calificaciones MEC (1–5)</div>
-          <div class="card-sub" style="margin:0">Reemplaza la pestaña <b>RESUMEN</b> sin límite de fila 27 — cuenta a todos los estudiantes activos.</div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <select id="selEtapaResumenMEC" class="select" style="width:auto;min-width:140px;padding:7px 10px;font-size:12.5px;font-weight:700" onchange="renderResumenMEC360(document.getElementById('appContent'), this.value)">
-            <option value="E1" ${etapa === "E1" ? "selected" : ""}>1.ª Etapa (E1)</option>
-            <option value="E2" ${etapa === "E2" ? "selected" : ""}>2.ª Etapa (E2)</option>
-          </select>
-          <button type="button" class="btn btn-ghost" onclick="renderResumenMEC360(document.getElementById('appContent'), '${etapa}')">🔄 Actualizar</button>
-          <button type="button" class="btn btn-success" onclick="dirExportarResumenMECCSV_()">📥 Excel</button>
-        </div>
-      </div>
-      <div id="boxResumenMEC360"><small style="color:var(--muted)">⏳ Calculando resumen institucional...</small></div>
-    </div>
-  `;
-  const box = document.getElementById("boxResumenMEC360");
-  const esc = dirGetEscuela_();
-  try {
-    const sep = esc.urlScript.includes("?") ? "&" : "?";
-    const res = await fetch(`${esc.urlScript}${sep}action=getResumenInstitucionalMEC&etapa=${encodeURIComponent(etapa)}&token=${encodeURIComponent(esc.token || "")}&_t=${Date.now()}`, { redirect: "follow" });
-    const data = await res.json();
-    if (!data || data.status !== "ok") {
-      box.innerHTML = `<div class="mini-alert mini-alert-red">${escapeHtml360((data && data.mensaje) || "No se pudo obtener el resumen.")}</div>`;
-      return;
-    }
-    window.DIR_RESUMEN_MEC_CACHE = data;
-    const filas = data.filas || [];
-    if (!filas.length) {
-      box.innerHTML = `<div class="mini-alert mini-alert-blue">Sin materias registradas en <b>CONFIG_MATERIAS</b>.</div>`;
-      return;
-    }
-    box.innerHTML = `
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Materia</th><th>Grado/Secc./Turno</th><th style="text-align:center">Exig.</th><th style="text-align:center">1</th><th style="text-align:center">2</th><th style="text-align:center">3</th><th style="text-align:center">4</th><th style="text-align:center">5</th><th style="text-align:center">Aprob. (2–5)</th><th style="text-align:center">Sin eval.</th><th style="text-align:center">Total</th></tr></thead>
-          <tbody>
-            ${filas.map(f => `
-              <tr>
-                <td><b>${escapeHtml360(f.materia)}</b></td>
-                <td>${escapeHtml360(f.grado)} "${escapeHtml360(f.seccion)}" (${escapeHtml360(f.turno)})</td>
-                <td style="text-align:center">${f.exigenciaPct}%</td>
-                <td style="text-align:center;color:${f.n1 > 0 ? '#991B1B' : '#64748B'}"><b>${f.n1}</b></td>
-                <td style="text-align:center">${f.n2}</td>
-                <td style="text-align:center">${f.n3}</td>
-                <td style="text-align:center">${f.n4}</td>
-                <td style="text-align:center"><b>${f.n5}</b></td>
-                <td style="text-align:center"><span class="pill pill-green">${f.aprobados}</span></td>
-                <td style="text-align:center">${f.sinEvaluar}</td>
-                <td style="text-align:center"><b>${f.total}</b></td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-      </div>
-    `;
-  } catch (e) {
-    box.innerHTML = `<div class="mini-alert mini-alert-red">Error: ${escapeHtml360(e.message || e)}</div>`;
-  }
-}
-
-function dirExportarResumenMECCSV_() {
-  const d = window.DIR_RESUMEN_MEC_CACHE;
-  if (!d || !(d.filas || []).length) return toast("⚠️ No hay resumen para exportar.");
-  const rows = [["Materia", "Grado", "Seccion", "Turno", "Exigencia%", "1", "2", "3", "4", "5", "Aprobados_2_5", "SinEvaluar", "Total"]]
-    .concat(d.filas.map(f => [f.materia, f.grado, f.seccion, f.turno, f.exigenciaPct, f.n1, f.n2, f.n3, f.n4, f.n5, f.aprobados, f.sinEvaluar, f.total]));
-  descargarExcelCSV(`Resumen_MEC_${d.etapa}.csv`, rows);
 }
 
 function onCambioCicloVinculacion360() {
