@@ -159,9 +159,20 @@ function iniciarModuloDireccion(data, tabInicial) {
   return true;
 }
 
+function dirPuedeAdmin_() {
+  if (typeof window.tienePermisoAdmin_ === "function") return window.tienePermisoAdmin_();
+  return Boolean(window.APP && APP.rol === "ADMIN");
+}
+
+function dirEnVistaAdminActiva_() {
+  if (window.APP && APP.rol === "ADMIN") return true;
+  const nav = document.querySelector(".menu-btn.active")?.dataset?.nav || "";
+  return nav.startsWith("dir_");
+}
+
 async function sincronizarResumenDireccion360(opciones = {}) {
   const esc = dirGetEscuela_();
-  if (!esc.urlScript || !APP || APP.rol !== "ADMIN") return { ok: false, mensaje: "Sin URL del script configurada." };
+  if (!esc.urlScript || !dirPuedeAdmin_()) return { ok: false, mensaje: "Sin URL del script configurada." };
 
   const st = obtenerEstadoDireccion360();
   if (st.cargando) return { ok: false, mensaje: "Sincronización en curso." };
@@ -185,7 +196,7 @@ async function sincronizarResumenDireccion360(opciones = {}) {
     }
 
     // No sobrescribir UI si el usuario cambió de rol o cerró sesión
-    if (!APP || APP.rol !== "ADMIN") return { ok: false, mensaje: "Sesión cambiada." };
+    if (!dirPuedeAdmin_()) return { ok: false, mensaje: "Sesión cambiada." };
 
     if (data && data.status === "ok") {
       if (Array.isArray(data.alumnos)) st.alumnos = data.alumnos;
@@ -200,7 +211,7 @@ async function sincronizarResumenDireccion360(opciones = {}) {
       if (Array.isArray(data.movimientos)) st.movimientos = data.movimientos;
       if (Array.isArray(data.comunicados)) st.comunicados = data.comunicados;
 
-      renderDireccion(document.getElementById("appContent"), st.tab);
+      if (dirEnVistaAdminActiva_()) renderDireccion(document.getElementById("appContent"), st.tab);
       if (!silencioso) toast("✅ Padrón y datos sincronizados");
       return { ok: true, data };
     }

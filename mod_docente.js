@@ -87,7 +87,30 @@ function docTurnosDisponibles_() {
   return ["Mañana", "Tarde"];
 }
 
+function docEsModoUnificado_() {
+  return typeof window.esModoDocente_ === "function"
+    && window.esModoDocente_()
+    && String((window.APP && APP.sesion && APP.sesion.usuario && APP.sesion.usuario.rol) || "").toUpperCase() === "ADMIN";
+}
+
 function iniciarModuloDocente(data, opciones = {}) {
+  const modoUnif = docEsModoUnificado_();
+
+  if (modoUnif && typeof window.obtenerEstadoDireccion360 === "function") {
+    const st = window.obtenerEstadoDireccion360();
+    if (data && typeof data === "object") {
+      if (Array.isArray(data.alumnos)) st.alumnos = data.alumnos;
+      if (Array.isArray(data.docentes)) st.docentes = data.docentes;
+      if (Array.isArray(data.planillas) && data.planillas.length) {
+        st.planillas = data.planillas;
+        if (typeof guardarPlanillasLocales360 === "function") guardarPlanillasLocales360(st.planillas);
+      }
+    }
+    if (typeof window.sincronizarResumenDireccion360 === "function") {
+      window.sincronizarResumenDireccion360({ silencioso: true });
+    }
+  }
+
   const items = [
     { id: "panel",       ic: "📊", label: "Panel",             sub: "Resumen y curso" },
     { id: "asistencia",  ic: "✅", label: "Asistencia",        sub: "Toma de lista" },
@@ -100,7 +123,14 @@ function iniciarModuloDocente(data, opciones = {}) {
     { id: "whatsapp",    ic: "💬", label: "Aviso a familias",  sub: "Por WhatsApp" },
     { id: "mensajes",    ic: "✉️", label: "Mensajes",          sub: "Padres y encargados" },
     { id: "avisos",      ic: "📢", label: "Avisos Dirección",  sub: "Con acuse de lectura" },
-    { id: "recursos",    ic: "📚", label: "Cuadernillos / Recursos", sub: "Agregar enlaces y PDFs" }
+    { id: "recursos",    ic: "📚", label: "Cuadernillos / Recursos", sub: "Agregar enlaces y PDFs" },
+    ...(modoUnif ? [
+      { id: "dir_cursos",      ic: "📑", label: "Mis planillas MEC",  sub: "Vincular Google Sheets" },
+      { id: "dir_alumnos",     ic: "👥", label: "Mis alumnos",        sub: "Importar / depurar" },
+      { id: "dir_avisos",      ic: "📣", label: "Publicar avisos",    sub: "A familias y alumnos" },
+      { id: "dir_familias",    ic: "👁️", label: "Accesos familias",   sub: "Ingresos a la app" },
+      { id: "dir_diagnostico", ic: "🩺", label: "Autodiagnóstico",    sub: "Estado de conexión" }
+    ] : [])
   ];
 
   const vistaInicial = (opciones && opciones.vista) ? opciones.vista : "panel";
@@ -171,9 +201,38 @@ function docCambiarEtapaRapida(val) {
 
 function renderVistaDocente(sec) {
   const c = document.getElementById("appContent");
+  if (docEsModoUnificado_() && String(sec || "").startsWith("dir_") && typeof renderDireccion === "function") {
+    const mapaDir = {
+      dir_cursos: "cursos",
+      dir_alumnos: "alumnos",
+      dir_avisos: "avisos_fam",
+      dir_familias: "familias",
+      dir_diagnostico: "diagnostico"
+    };
+    const tabDir = mapaDir[sec];
+    if (tabDir) {
+      renderDireccion(c, tabDir);
+      return;
+    }
+  }
+
   const asigs = (APP.sesion && APP.sesion.asignaciones) || [];
   if (!asigs.length) {
-    c.innerHTML = `<div class="card"><div class="card-title">👩‍🏫 Sin cátedras asignadas</div><p style="color:var(--muted)">Solicite a Dirección que le asigne su grado o materias en el módulo "Docentes" o "Cursos y planillas".</p></div>`;
+    if (docEsModoUnificado_()) {
+      c.innerHTML = `
+        <div class="card" style="border-top:4px solid var(--blue)">
+          <div class="card-title">👋 Bienvenido a tu Aula Digital 360</div>
+          <div class="card-sub">Todavía no tienes materias cargadas en <b>CONFIG_MATERIAS</b>. Empieza vinculando tu planilla MEC e importando tus alumnos:</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary" onclick="seleccionarMenu('dir_cursos')">📑 Mis planillas MEC</button>
+            <button type="button" class="btn btn-success" onclick="seleccionarMenu('dir_alumnos')">👥 Mis alumnos</button>
+            <button type="button" class="btn btn-ghost" onclick="seleccionarMenu('dir_diagnostico')">🩺 Autodiagnóstico</button>
+          </div>
+        </div>
+      `;
+    } else {
+      c.innerHTML = `<div class="card"><div class="card-title">👩‍🏫 Sin cátedras asignadas</div><p style="color:var(--muted)">Solicite a Dirección que le asigne su grado o materias en el módulo "Docentes" o "Cursos y planillas".</p></div>`;
+    }
     return;
   }
 

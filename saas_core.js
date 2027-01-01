@@ -177,6 +177,20 @@ async function cargarConfigEscuela(idEscuela) {
   }
 }
 
+function esModoDocente_() {
+  const esc = (window.APP && APP.escuela) || {};
+  const id = String(esc.id || "").trim().toUpperCase();
+  return id.startsWith("DOC_") || id.startsWith("PROFE_");
+}
+window.esModoDocente_ = esModoDocente_;
+
+function tienePermisoAdmin_() {
+  if (!window.APP || !APP.sesion || !APP.sesion.usuario) return false;
+  const uRol = String(APP.sesion.usuario.rol || "").toUpperCase();
+  return APP.rol === "ADMIN" || (APP.rol === "DOCENTE" && esModoDocente_() && uRol === "ADMIN");
+}
+window.tienePermisoAdmin_ = tienePermisoAdmin_;
+
 function aplicarBranding(esc) {
   const safeEsc = esc || {};
   const color = safeEsc.color || "#0F2A54";
@@ -188,7 +202,25 @@ function aplicarBranding(esc) {
   document.getElementById("portadaLogo").src = logoSrc;
   document.getElementById("topLogo").src = logoSrc;
 
-  document.getElementById("portadaTituloCorto").innerText = (safeEsc.id || "PORTAL").replace(/_/g, " ") + " · 360";
+  const idUp = String(safeEsc.id || "").trim().toUpperCase();
+  const modoDoc = idUp.startsWith("DOC_") || idUp.startsWith("PROFE_");
+
+  document.getElementById("portadaTituloCorto").innerText = modoDoc
+    ? "AULA 360 · " + (safeEsc.id || "DOC").replace(/_/g, " ")
+    : (safeEsc.id || "PORTAL").replace(/_/g, " ") + " · 360";
+
+  const taglineEl = document.querySelector(".pt-tagline");
+  if (taglineEl) taglineEl.innerText = modoDoc ? "MI AULA, MI COMUNIDAD" : "MI ESCUELA, MI COMUNIDAD";
+
+  // Ocultar botón Dirección en Modo Docente (todo se maneja en un solo panel)
+  const btnDir = document.querySelector('.pt-role[data-role="director"]');
+  const formDir = document.getElementById("form-director");
+  if (btnDir) btnDir.style.display = modoDoc ? "none" : "flex";
+  if (formDir && modoDoc) formDir.style.display = "none";
+
+  const btnDocSub = document.querySelector('.pt-role[data-role="docente"] small');
+  if (btnDocSub) btnDocSub.innerText = modoDoc ? "panel completo de tus cursos" : "con cédula / correo y PIN";
+
   document.getElementById("portadaNombreInst").innerText = safeEsc.nombre || "INSTITUCIÓN EDUCATIVA";
   document.getElementById("portadaSubtitulo").innerText = safeEsc.subtitulo || "Sistema Integral de Gestión Escolar";
   document.getElementById("portadaLema").innerText = safeEsc.lema || "Conectando familias, fortaleciendo la educación.";
